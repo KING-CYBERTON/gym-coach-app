@@ -85,12 +85,14 @@ class _VideoScreenState extends State<VideoScreen> {
               );
             }
             if (result.error is VideoLocked) {
+              // Google Play doesn't allow pointing people to a payment made
+              // outside the app, so this doesn't mention paying.
               final paid = widget.client?.paidOn(StoreScope.of(context).now());
               return EmptyNote(
                 title: 'This video is locked',
                 body: paid ?? true
                     ? 'It opens when your plan includes the exercise.'
-                    : 'It opens when your instructor marks your payment.',
+                    : 'Ask your instructor to open it for you.',
               );
             }
             if (result.hasError) {
