@@ -1,17 +1,22 @@
-// The monthly fee a gym pays to use the app.
+// The monthly fee a gym pays to use the app, and what is left when it is late.
 //
 // - `paymentIn` is the web address Safaricom calls when money reaches the
 //   Paybill or Till.
 // - `openBilling` gives a gym its account number and free days.
 // - `claimPayment` lets an instructor use a payment that arrived without a
 //   right account number, by its M-Pesa code.
+// - `lockChanged` and `loginAdded` tell each login when its gym locks.
+// - `todaysWorkout` gives a client the name of today's workout and nothing
+//   else, which is all they can see while the gym is locked.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger, setGlobalOptions } from 'firebase-functions';
+import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/firestore';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/https';
 import { defineInt, defineSecret } from 'firebase-functions/params';
 import { Billing, readPayment } from './billing.js';
+import { todaysWorkoutName } from './workout.js';
 
 setGlobalOptions({ region: 'africa-south1', maxInstances: 5 });
 
@@ -106,4 +111,25 @@ export const claimPayment = onCall(async (request) => {
     default:
       throw new HttpsError('not-found', "That code doesn't match an unused payment.");
   }
+});
+
+// Runs for a payment and also when a date is corrected in the console.
+export const lockChanged = onDocumentWritten(
+  { document: 'billing/{gymId}', retry: true },
+  (event) => billing().copyLock(event.params.gymId),
+);
+
+export const loginAdded = onDocumentCreated(
+  { document: 'users/{uid}', retry: true },
+  (event) => billing().copyLock(event.data.data().gymId, event.params.uid),
+);
+
+export const todaysWorkout = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Log in first.');
+  const user = (await db.doc(`users/${uid}`).get()).data();
+  if (!user?.clientId) {
+    throw new HttpsError('permission-denied', 'Only a client can do this.');
+  }
+  return { name: await todaysWorkoutName(db, user.gymId, user.clientId, new Date()) };
 });

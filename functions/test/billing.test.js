@@ -5,6 +5,7 @@ import { beforeEach, test } from 'node:test';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { addMonths, applyPayment, Billing, readPayment } from '../billing.js';
+import { todaysWorkoutName } from '../workout.js';
 
 const PROJECT = 'demo-gym-coach';
 const DAY = 86400000;
@@ -183,4 +184,64 @@ test('paying late counts from the due date, or from today once locked', () => {
 test('a price of nothing is refused', () => {
   assert.throws(() => new Billing(db, { monthlyCents: 0, freeDays: 30 }));
   assert.equal(readPayment(undefined), null);
+});
+
+// The copy is made in the background.
+async function lockCopied(who, expected) {
+  for (let i = 0; i < 50; i++) {
+    const at = (await db.doc(`users/${who.uid}`).get()).data().gymLocksAt;
+    if (at?.isEqual(expected)) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.fail('the lock date was not copied');
+}
+
+test('every login knows when its gym locks, and a payment moves it', async () => {
+  const amy = await signUp();
+  const login = { gymId: coach.uid, clientId: 'amy', inviteCode: 'AMYAMYAA' };
+  await db.doc(`users/${amy.uid}`).set(login);
+  await call('openBilling', coach);
+  const first = await gym();
+  await Promise.all([coach, amy].map((who) => lockCopied(who, first.locksAt)));
+
+  const ben = await signUp();
+  await db.doc(`users/${ben.uid}`).set({ ...login, clientId: 'ben' });
+  await lockCopied(ben, first.locksAt);
+
+  await send({ BillRefNumber: first.account });
+  const paid = (await gym()).locksAt;
+  assert.ok(paid > first.locksAt);
+  await Promise.all([coach, amy, ben].map((who) => lockCopied(who, paid)));
+  assert.deepEqual((await db.doc(`users/${amy.uid}`).get()).data(), { ...login, gymLocksAt: paid });
+});
+
+test('a client can get the name of today\'s workout and nothing more', async () => {
+  const g = db.doc(`gyms/${coach.uid}`);
+  const items = [{ id: 'i', exerciseId: 'squat' }];
+  await g.collection('clients').doc('amy').set({ planId: 'p' });
+  await g.collection('plans').doc('p').set({
+    days: [{ name: 'Legs', items }, { name: 'Empty', items: [] }, { name: 'Arms', items }],
+  });
+  const now = new Date('2026-12-22T09:00:00Z');
+  const name = (client = 'amy') => todaysWorkoutName(db, coach.uid, client, now);
+  const did = (id, startedAt, dayIndex, dayName, done) => g.collection('workouts').doc(id).set({
+    clientId: 'amy', planId: 'p', startedAt, dayIndex, dayName, items: [{ done }],
+  });
+
+  assert.equal(await name(), 'Legs');
+  assert.equal(await name('nobody'), null);
+  await did('w1', '2026-12-18T09:00:00.000Z', 0, 'Legs', 2);
+  assert.equal(await name(), 'Arms');
+  // Checked in but did nothing, so that day is still to do.
+  await did('w2', '2026-12-20T09:00:00.000Z', 1, 'Arms', 0);
+  assert.equal(await name(), 'Arms');
+  // Already on today's: 22 December in Nairobi, still the 21st in UTC.
+  await did('w3', '2026-12-21T22:00:00.000Z', 1, 'Arms', 3);
+  assert.equal(await name(), 'Arms');
+
+  const amy = await signUp();
+  await db.doc(`users/${amy.uid}`).set({ gymId: coach.uid, clientId: 'amy' });
+  assert.equal(await call('todaysWorkout', amy), 'OK');
+  assert.equal(await call('todaysWorkout', coach), 'PERMISSION_DENIED');
+  assert.equal(await call('todaysWorkout', null), 'UNAUTHENTICATED');
 });

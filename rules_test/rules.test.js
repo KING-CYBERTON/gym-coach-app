@@ -194,22 +194,68 @@ test('a client cannot unlock a video for themselves', async () => {
   await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { paidUntil: 9e15 }));
 });
 
-test('a late monthly fee stops the instructor\'s edits and nothing else', async () => {
-  const fee = (locksAt) => env.withSecurityRulesDisabled((c) =>
-    setDoc(doc(c.firestore(), 'billing/coach'), { locksAt: new Date(locksAt) }));
-  const db = as('coach');
-  const edit = () => updateDoc(doc(db, 'gyms/coach/clients/c-amy'), { injuries: '' });
-  await yes(edit());
+const fee = (locksAt) => env.withSecurityRulesDisabled(async (c) => {
+  const at = new Date(locksAt);
+  await setDoc(doc(c.firestore(), 'billing/coach'), { locksAt: at });
+  for (const uid of ['coach', 'amy']) {
+    await updateDoc(doc(c.firestore(), 'users', uid), { gymLocksAt: at });
+  }
+});
+
+test('a late monthly fee closes the gym to everyone in it, until it is paid', async () => {
+  const [coach, amy] = [as('coach'), as('amy')];
+  const own = (name) => query(collection(amy, `gyms/coach/${name}`), where('clientId', '==', 'c-amy'));
+  const everything = () => [
+    getDocs(collection(coach, 'gyms/coach/clients')),
+    getDocs(collection(coach, 'gyms/coach/workouts')),
+    getDoc(doc(coach, 'gyms/coach/foodPlans/c-amy')),
+    updateDoc(doc(coach, 'gyms/coach/clients/c-amy'), { injuries: '' }),
+    setDoc(doc(coach, 'gyms/coach/plans/p2'), { id: 'p2' }),
+    updateDoc(doc(coach, 'gyms/coach'), { name: 'New' }),
+    getDocs(collection(amy, 'gyms/coach/plans')),
+    getDocs(collection(amy, 'gyms/coach/exercises')),
+    getDoc(doc(amy, 'gyms/coach/clients/c-amy')),
+    getDoc(doc(amy, 'gyms/coach/foodPlans/c-amy')),
+    getDocs(own('workouts')),
+    updateDoc(doc(amy, 'gyms/coach/workouts/w-amy'), { current: 1 }),
+  ];
   await fee(Date.now() + 60000);
-  await yes(edit());
+  await Promise.all(everything().map(yes));
   await fee(Date.now() - 60000);
-  await no(edit());
-  await no(setDoc(doc(db, 'gyms/coach/plans/p2'), { id: 'p2' }));
-  await yes(getDocs(collection(db, 'gyms/coach/clients')));
-  await yes(updateDoc(doc(db, 'gyms/coach/workouts/w-amy'), { current: 1 }));
-  await yes(updateDoc(doc(as('amy'), 'gyms/coach/workouts/w-amy'), { current: 2 }));
+  await Promise.all(everything().map(no));
+  await no(deleteDoc(doc(coach, 'gyms/coach/plans/p1')));
+  await no(deleteDoc(doc(coach, 'invites/BENBENBB')));
+  // What the locked screens need.
+  await yes(getDoc(doc(coach, 'gyms/coach')));
+  await yes(getDoc(doc(coach, 'billing/coach')));
+  await yes(getDoc(doc(amy, 'users/amy')));
+  // Another gym is not affected.
   await yes(setDoc(doc(as('rival'), 'gyms/rival/plans/p1'), { id: 'p1' }));
-  await yes(deleteDoc(doc(db, 'gyms/coach/plans/p1')));
+  await fee(Date.now() + 60000);
+  await Promise.all(everything().map(yes));
+});
+
+test('a late monthly fee closes the videos', async () => {
+  const path = 'gyms/coach/videos/e1/a';
+  const open = () => [
+    uploadBytes(video('coach', `${path}${Math.random()}`), clip, mp4),
+    getBytes(video('coach', path)),
+    getBytes(video('amy', path)),
+  ];
+  await yes(uploadBytes(video('coach', path), clip, mp4));
+  await fee(Date.now() + 60000);
+  await Promise.all(open().map(yes));
+  await fee(Date.now() - 60000);
+  await Promise.all(open().map(no));
+  await no(deleteObject(video('coach', path)));
+});
+
+test('nobody can move their own lock date', async () => {
+  await fee(Date.now() - 60000);
+  await no(updateDoc(doc(as('amy'), 'users/amy'), { gymLocksAt: new Date(9e12) }));
+  await no(updateDoc(doc(as('coach'), 'users/coach'), { gymLocksAt: new Date(9e12) }));
+  await no(setDoc(doc(as('new'), 'users/new'),
+    { gymId: 'new', clientId: null, gymLocksAt: new Date(9e12) }));
 });
 
 test('an instructor sees their own fee and cannot change it', async () => {

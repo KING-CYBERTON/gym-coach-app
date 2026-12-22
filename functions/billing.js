@@ -1,7 +1,9 @@
 // What a gym has paid, and until when it can use the app.
 //
 // - `billing/{gymId}` is what the instructor's app shows. Only this code writes
-//   it. `firestore.rules` stops edits after `locksAt`.
+//   it. After `locksAt` the security rules close the gym's data to everyone.
+// - `users/{login}.gymLocksAt` is a copy of that date for each of the gym's
+//   logins, for `storage.rules` and the clients' app.
 // - `accounts/{number}` says which gym an account number belongs to.
 // - `payments/{M-Pesa code}` is every payment, once. `gymId` is null until the
 //   payment is matched to a gym.
@@ -89,6 +91,23 @@ export class Billing {
         creditCents: 0,
         lastPayment: null,
       });
+    });
+  }
+
+  /** Copies the gym's lock date to its logins, or to just one of them. */
+  copyLock(gymId, uid) {
+    return this.db.runTransaction(async (tx) => {
+      const locksAt = (await tx.get(this.#gym(gymId))).data()?.locksAt;
+      if (!locksAt) return;
+      const users = this.db.collection('users');
+      const logins = uid
+        ? [await tx.get(users.doc(uid))]
+        : (await tx.get(users.where('gymId', '==', gymId))).docs;
+      for (const login of logins) {
+        if (login.exists && !login.data().gymLocksAt?.isEqual(locksAt)) {
+          tx.update(login.ref, { gymLocksAt: locksAt });
+        }
+      }
     });
   }
 

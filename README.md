@@ -58,9 +58,10 @@ app. Each gym has its own six-digit account number.
 3. The instructor's app sees the new date straight away.
 
 - A new gym starts with 30 free days.
-- After the due date there are 3 more days. Then the instructor can't add or
-  change clients, plans, exercises or food until they pay. They can still see
-  everything, and workouts carry on.
+- After the due date there are 3 more days. Then the gym locks: the instructor
+  sees only the payment status, and clients see only the name of today's
+  workout. The security rules enforce it. Nothing is deleted, and everything
+  opens again when the payment arrives.
 - Paying less than a month's fee is kept until it adds up to a month. Paying
   for several months at once works.
 - A payment with a wrong account number is kept in `payments` with no gym. The
@@ -90,7 +91,7 @@ paste the output of
 `node -e "console.log(crypto.randomBytes(32).toString('hex'))"`. The first
 deploy asks for the monthly price and saves it in
 `functions/.env.gym-coach-dd1c5`. To change the price, edit that file and
-deploy again. Then publish `firestore.rules`.
+deploy again. Then publish `firestore.rules` and `storage.rules`.
 
 **Going live:** set all three secrets again, with the live Daraja keys and a new
 `PAYMENT_URL_TOKEN`, so test payments can't count as real ones. Deploy, then run
