@@ -7,6 +7,8 @@ import 'package:light_compressor_v2/light_compressor_v2.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
+import 'report.dart';
+
 /// The longest clip an instructor can add. A little over the 30 seconds asked
 /// for, so nobody has to trim to the second.
 const maxVideoLength = Duration(seconds: 45);
@@ -160,8 +162,8 @@ Future<void> deleteOwnCopy(String path) async {
     if (own.any((d) => path.startsWith('${d.path}/'))) {
       await File(path).delete();
     }
-  } catch (e) {
-    debugPrint('Clearing up a file failed: $e');
+  } catch (e, s) {
+    report('Clearing up a file', e, s);
   }
 }
 
@@ -198,11 +200,11 @@ Future<File?> shrink(
       return File(result.destinationPath);
     }
     if (result is OnFailure) {
-      debugPrint('Shrinking a video failed: ${result.message}');
+      report('Shrinking a video', Exception(result.message));
     }
     return null;
-  } catch (e) {
-    debugPrint('Shrinking a video failed: $e');
+  } catch (e, s) {
+    report('Shrinking a video', e, s);
     return null;
   } finally {
     await sub.cancel();
@@ -221,7 +223,8 @@ Future<String?> videoProblem(XFile file) async {
         ? 'This video is ${length.inSeconds} seconds long. Keep it to '
               '${maxVideoLength.inSeconds} seconds or less.'
         : null;
-  } catch (_) {
+  } catch (e, s) {
+    report('Checking a video', e, s);
     return "This phone can't play that video. Choose another one.";
   } finally {
     await player.dispose();

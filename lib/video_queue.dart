@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'report.dart';
 import 'videos.dart';
 
 /// A new clip that still has to reach the gym's storage.
@@ -82,8 +83,8 @@ class VideoQueue extends ChangeNotifier {
             }
           }
         }
-      } catch (e) {
-        debugPrint('Reading the waiting videos failed: $e');
+      } catch (e, s) {
+        report('Reading the waiting videos', e, s);
       }
     }
     if (_disposed) return;
@@ -177,11 +178,11 @@ class VideoQueue extends ChangeNotifier {
       onSent(exerciseId, path);
       await remove(exerciseId);
       return true;
-    } catch (e) {
-      debugPrint('Sending a video failed: $e');
+    } catch (e, s) {
       video
         ..sent = null
         ..problem = uploadProblem(e);
+      if (video.problem != null) report('Sending a video', e, s);
       if (!_disposed) notifyListeners();
       return false;
     }

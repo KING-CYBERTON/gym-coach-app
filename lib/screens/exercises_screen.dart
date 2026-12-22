@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../report.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../video_queue.dart';
@@ -357,7 +358,8 @@ class _ExerciseFormState extends State<ExerciseForm> {
         if (problem == null) setState(() => _newVideo = ready);
       }
       if (problem != null) await _explain(problem);
-    } on PlatformException catch (e) {
+    } on PlatformException catch (e, s) {
+      if (e.code != 'camera_access_denied') report('Adding a video', e, s);
       if (!mounted) return;
       await _explain(
         e.code == 'camera_access_denied'
@@ -366,8 +368,8 @@ class _ExerciseFormState extends State<ExerciseForm> {
             : "The phone couldn't give the app that video "
                   '(${e.message ?? e.code}).',
       );
-    } catch (e) {
-      debugPrint('Adding a video failed: $e');
+    } catch (e, s) {
+      report('Adding a video', e, s);
       if (mounted) await _explain("The phone couldn't read that video ($e).");
     } finally {
       if (mounted) setState(() => _shrinking = null);
@@ -395,8 +397,8 @@ class _ExerciseFormState extends State<ExerciseForm> {
   /// This page closes at once, so a failure shows on the page underneath.
   void _queue(VideoQueue queue, XFile video) {
     final notes = ScaffoldMessenger.of(context);
-    queue.add(_id, video).catchError((Object e) {
-      debugPrint('Keeping a video failed: $e');
+    queue.add(_id, video).catchError((Object e, StackTrace s) {
+      report('Keeping a video', e, s);
       notes.showSnackBar(
         const SnackBar(
           content: Text(

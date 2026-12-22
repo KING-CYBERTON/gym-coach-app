@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models.dart';
+import '../report.dart';
 import '../screen_guard.dart';
 import '../store.dart';
 import '../videos.dart';
@@ -42,7 +43,16 @@ class _VideoScreenState extends State<VideoScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _loading = _load(StoreScope.of(context).videos!);
+    _loading = _open(StoreScope.of(context).videos!);
+  }
+
+  Future<void> _open(Videos videos) async {
+    try {
+      await _load(videos);
+    } catch (e, s) {
+      if (e is! VideoLocked) report('Playing a video', e, s);
+      rethrow;
+    }
   }
 
   Future<void> _load(Videos videos) async {
@@ -67,7 +77,7 @@ class _VideoScreenState extends State<VideoScreen> {
   void _retry() {
     final old = _video;
     _video = null;
-    setState(() => _loading = _load(StoreScope.of(context).videos!));
+    setState(() => _loading = _open(StoreScope.of(context).videos!));
     old?.dispose();
   }
 

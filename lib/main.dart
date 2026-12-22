@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'account.dart';
 import 'app.dart';
 import 'firebase_options.dart';
+import 'report.dart';
 
 /// Points the app at a local copy of Firebase:
 /// `flutter run --dart-define=EMULATOR=localhost`
@@ -17,8 +18,10 @@ const _emulator = String.fromEnvironment('EMULATOR');
 const _trialOnly = bool.fromEnvironment('TRIAL_ONLY');
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const StartUp(connect: _connect));
+  runWithReports(() {
+    WidgetsFlutterBinding.ensureInitialized();
+    runApp(const StartUp(connect: _connect));
+  });
 }
 
 /// Null when this platform isn't registered in Firebase.

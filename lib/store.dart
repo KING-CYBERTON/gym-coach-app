@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 
 import 'models.dart';
+import 'report.dart';
 import 'repository.dart';
 import 'sample_data.dart';
 import 'video_queue.dart';
@@ -24,8 +25,8 @@ class Store extends ChangeNotifier {
     }
     _sub = _repo.watch().listen(
       _onSnapshot,
-      onError: (Object e) {
-        debugPrint('Loading failed: $e');
+      onError: (Object e, StackTrace s) {
+        report('Loading', e, s);
         problem = "Can't load the gym's data.";
         notifyListeners();
       },
@@ -104,8 +105,8 @@ class Store extends ChangeNotifier {
   }
 
   void _send(Future<void> change) => unawaited(
-    change.catchError((Object e) {
-      debugPrint('Saving failed: $e');
+    change.catchError((Object e, StackTrace s) {
+      report('Saving', e, s);
       problem = "A change couldn't be saved.";
       notifyListeners();
     }),
@@ -312,8 +313,8 @@ class Store extends ChangeNotifier {
 
   /// A file left behind only costs a little space, so this fails quietly.
   void removeVideo(String path) => unawaited(
-    videos?.remove(path).catchError((Object e) {
-      debugPrint('Removing a video failed: $e');
+    videos?.remove(path).catchError((Object e, StackTrace s) {
+      report('Removing a video', e, s);
     }),
   );
 

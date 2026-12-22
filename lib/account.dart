@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import 'report.dart';
+
 /// Who is using the app. A client's login carries their [clientId].
 @immutable
 class Profile {
@@ -208,12 +210,17 @@ class Account extends ChangeNotifier {
       .snapshots()
       .map((d) => d.data()?['usedBy'] != null);
 
+  static String _unexpected(FirebaseException e, StackTrace s) {
+    report('Logging in or joining', e, s);
+    return "That didn't work (${e.code}). Try again.";
+  }
+
   Future<void> _explain(Future<void> Function() action) async {
     try {
       await action().timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const AccountProblem(_offline);
-    } on FirebaseException catch (e) {
+    } on FirebaseException catch (e, s) {
       throw AccountProblem(switch (e.code) {
         'invalid-credential' ||
         'wrong-password' ||
@@ -227,7 +234,7 @@ class Account extends ChangeNotifier {
         'network-request-failed' || 'unavailable' => _offline,
         'operation-not-allowed' =>
           'Email logins are not switched on in Firebase yet.',
-        _ => "That didn't work (${e.code}). Try again.",
+        _ => _unexpected(e, s),
       });
     }
   }
