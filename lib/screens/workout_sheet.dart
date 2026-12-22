@@ -4,6 +4,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
 
 /// One client's whole workout, opened from the live board.
@@ -164,6 +165,7 @@ class _ItemCard extends StatelessWidget {
                 ],
               ),
             ),
+            MoveFigure(store.exercise(item.exerciseId)?.move, size: 56),
           ],
         ),
       ),

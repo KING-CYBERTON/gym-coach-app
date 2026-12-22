@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../store.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/move_figure.dart';
 
 class ExercisesScreen extends StatelessWidget {
   const ExercisesScreen({super.key});
@@ -33,6 +35,7 @@ class ExercisesScreen extends StatelessWidget {
                   for (final (i, e) in exercises.indexed) ...[
                     if (i > 0) const Divider(),
                     ListTile(
+                      leading: MoveFigure(e.move),
                       title: Text(e.name),
                       subtitle: e.note.isEmpty ? null : Text(e.note),
                       trailing: e.videoUrl.isEmpty
@@ -87,6 +90,13 @@ class _ExerciseFormState extends State<ExerciseForm> {
   late final _note = TextEditingController(text: widget.exercise?.note);
   late final _video = TextEditingController(text: widget.exercise?.videoUrl);
   late bool _timed = widget.exercise?.timed ?? false;
+  late Move? _move = widget.exercise?.move;
+
+  /// Comes first in the row, so it shows without scrolling.
+  late Move? _suggested = _move;
+
+  /// Until an animation is chosen by hand, it follows the name.
+  late bool _moveChosen = widget.exercise != null;
 
   @override
   void dispose() {
@@ -113,6 +123,11 @@ class _ExerciseFormState extends State<ExerciseForm> {
               controller: _name,
               autofocus: old == null,
               textCapitalization: TextCapitalization.sentences,
+              onChanged: (v) {
+                if (!_moveChosen) {
+                  setState(() => _move = _suggested = Move.guess(v));
+                }
+              },
               decoration: const InputDecoration(
                 labelText: 'Name',
                 hintText: 'Jumping jacks',
@@ -156,6 +171,24 @@ class _ExerciseFormState extends State<ExerciseForm> {
                 onChanged: (v) => setState(() => _timed = v),
               ),
             ),
+            const SectionTitle('Animation'),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 8,
+                children: [
+                  for (final m in {_suggested, ...Move.values, null})
+                    _MoveChoice(
+                      move: m,
+                      chosen: m == _move,
+                      onTap: () => setState(() {
+                        _move = m;
+                        _moveChosen = true;
+                      }),
+                    ),
+                ],
+              ),
+            ),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: () {
@@ -165,7 +198,8 @@ class _ExerciseFormState extends State<ExerciseForm> {
                   ..name = _name.text.trim()
                   ..note = _note.text.trim()
                   ..videoUrl = normaliseLink(_video.text)!
-                  ..timed = _timed;
+                  ..timed = _timed
+                  ..move = _move;
                 store.saveExercise(e);
                 Navigator.pop(context, e);
               },
@@ -202,4 +236,51 @@ class _ExerciseFormState extends State<ExerciseForm> {
     Navigator.pop(context);
     store.deleteExercise(e);
   }
+}
+
+class _MoveChoice extends StatelessWidget {
+  const _MoveChoice({
+    required this.move,
+    required this.chosen,
+    required this.onTap,
+  });
+
+  final Move? move;
+  final bool chosen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: chosen,
+    child: Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(width: chosen ? 2.5 : 1, color: chosen ? ink : line),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          width: 104,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: Column(
+              children: [
+                MoveFigure(move, size: 60),
+                const SizedBox(height: 4),
+                Text(
+                  move?.label ?? 'None',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

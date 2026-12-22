@@ -6,6 +6,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets/client_login.dart';
 import '../widgets/common.dart';
+import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
 import 'food_screen.dart';
 
@@ -288,6 +289,7 @@ class _PlanItemTile extends StatelessWidget {
     final changed = client.overrides.containsKey(item.id);
     final target = store.targetFor(client, item);
     return ListTile(
+      leading: MoveFigure(exercise?.move),
       title: Text(exercise?.name ?? 'Exercise'),
       subtitle: Text(
         changed

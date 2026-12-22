@@ -102,6 +102,32 @@ class Client {
   );
 }
 
+/// The movements the app can draw. See `widgets/move_figure.dart`.
+enum Move {
+  jumpingJack('Jumping jack', ['jumping jack', 'star jump']),
+  squat('Squat', ['squat']),
+  lunge('Lunge', ['lunge', 'split']),
+  hinge('Deadlift', ['deadlift', 'good morning', 'swing']),
+  pushUp('Push-up', ['push-up', 'push up', 'pushup', 'press-up', 'press up']),
+  benchPress('Bench press', ['bench press', 'chest press']),
+  overheadPress('Overhead press', ['shoulder press', 'overhead press']),
+  row('Row', ['row']),
+  pulldown('Pulldown', ['pulldown', 'pull down']),
+  curl('Curl', ['curl']),
+  plank('Plank', ['plank']),
+  sitUp('Sit-up', ['sit-up', 'sit up', 'situp', 'crunch']);
+
+  const Move(this.label, this._words);
+  final String label;
+  final List<String> _words;
+
+  /// The movement an exercise name suggests, if any.
+  static Move? guess(String name) {
+    final n = name.toLowerCase();
+    return values.where((m) => m._words.any(n.contains)).firstOrNull;
+  }
+}
+
 class Exercise {
   Exercise({
     required this.id,
@@ -109,6 +135,7 @@ class Exercise {
     this.note = '',
     this.videoUrl = '',
     this.timed = false,
+    this.move,
   });
 
   final String id;
@@ -119,9 +146,13 @@ class Exercise {
   /// Held for seconds instead of counted in reps, like a plank.
   bool timed;
 
+  /// The animation shown beside it.
+  Move? move;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    'move': move?.name,
     'note': note,
     'videoUrl': videoUrl,
     'timed': timed,
@@ -133,6 +164,10 @@ class Exercise {
     note: j['note'],
     videoUrl: j['videoUrl'],
     timed: j['timed'],
+    // Exercises saved before there were animations have no choice stored.
+    move: j.containsKey('move')
+        ? Move.values.where((m) => m.name == j['move']).firstOrNull
+        : Move.guess(j['name']),
   );
 }
 

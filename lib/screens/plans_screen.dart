@@ -4,6 +4,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/move_figure.dart';
 import 'exercises_screen.dart';
 
 class PlansScreen extends StatelessWidget {
@@ -423,7 +424,13 @@ class _ItemTile extends StatelessWidget {
           ),
         ),
         horizontalTitleGap: 4,
-        title: Text(name),
+        title: Row(
+          children: [
+            MoveFigure(e?.move, size: 40),
+            const SizedBox(width: 8),
+            Expanded(child: Text(name)),
+          ],
+        ),
         subtitle: Text(
           '${describeTarget(item.target, timed: timed)} · '
           '${item.target.rest} sec rest',
@@ -513,6 +520,7 @@ class _ExercisePickerState extends State<_ExercisePicker> {
               children: [
                 for (final e in found)
                   ListTile(
+                    leading: MoveFigure(e.move),
                     title: Text(e.name),
                     onTap: () => Navigator.pop(context, e),
                   ),

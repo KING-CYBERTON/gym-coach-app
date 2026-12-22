@@ -6,6 +6,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets/account_button.dart';
 import '../widgets/common.dart';
+import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
 import 'food_screen.dart';
 
@@ -127,6 +128,7 @@ class _Preview extends StatelessWidget {
               for (final (i, item) in day.items.indexed) ...[
                 if (i > 0) const Divider(),
                 ListTile(
+                  leading: MoveFigure(store.exercise(item.exerciseId)?.move),
                   title: Text(
                     store.exercise(item.exerciseId)?.name ?? 'Exercise',
                   ),
@@ -172,13 +174,19 @@ class _Training extends StatelessWidget {
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const SizedBox(height: 14),
-        Center(
-          child: Plate(
-            item: item,
-            stage: client.stageOn(store.now()),
-            size: 212,
-            showUnit: true,
-          ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 14,
+          children: [
+            if (exercise?.move != null) MoveFigure(exercise!.move, size: 150),
+            Plate(
+              item: item,
+              stage: client.stageOn(store.now()),
+              size: 180,
+              showUnit: true,
+            ),
+          ],
         ),
         const SizedBox(height: 14),
         Text(
@@ -257,6 +265,7 @@ class _Training extends StatelessWidget {
               for (final (i, other) in w.items.indexed) ...[
                 if (i > 0) const Divider(),
                 ListTile(
+                  leading: MoveFigure(store.exercise(other.exerciseId)?.move),
                   title: Text(
                     other.name,
                     style: TextStyle(
