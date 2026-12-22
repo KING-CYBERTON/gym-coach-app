@@ -128,6 +128,8 @@ class ClientScreen extends StatelessWidget {
           Text(
             [
               'Started ${formatDate(c.startDate)}',
+              if (c.trainingDays.isNotEmpty)
+                'Trains ${describeDays(c.trainingDays)}',
               if (c.goal.isNotEmpty) 'Goal: ${c.goal}',
             ].join('\n'),
             style: const TextStyle(fontSize: 16, height: 1.45),
@@ -409,6 +411,7 @@ class _ClientFormState extends State<ClientForm> {
   late final _name = TextEditingController(text: widget.client?.name);
   late final _goal = TextEditingController(text: widget.client?.goal);
   late final _injuries = TextEditingController(text: widget.client?.injuries);
+  late final _days = {...?widget.client?.trainingDays};
   DateTime? _start;
 
   @override
@@ -457,7 +460,27 @@ class _ClientFormState extends State<ClientForm> {
                 },
               ),
             ),
-            const SizedBox(height: 14),
+            const SectionTitle('Workout days'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final (i, day) in weekdays.indexed)
+                  FilterChip(
+                    label: Text(day.substring(0, 3), semanticsLabel: day),
+                    selected: _days.contains(i + 1),
+                    onSelected: (on) => setState(
+                      () => on ? _days.add(i + 1) : _days.remove(i + 1),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Their phone reminds them on these days, if they turn it on.',
+              style: TextStyle(color: inkSoft),
+            ),
+            const SizedBox(height: 18),
             TextFormField(
               controller: _goal,
               textCapitalization: TextCapitalization.sentences,
@@ -503,7 +526,9 @@ class _ClientFormState extends State<ClientForm> {
       ..name = _name.text.trim()
       ..goal = _goal.text.trim()
       ..injuries = _injuries.text.trim()
-      ..startDate = _start!;
+      ..startDate = _start!
+      ..trainingDays.clear()
+      ..trainingDays.addAll(_days);
     if (old == null) {
       // Start on the plan written for their stage, if there is one.
       final stage = c.stageOn(store.now());

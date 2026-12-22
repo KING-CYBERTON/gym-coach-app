@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'firestore_repository.dart';
+import 'reminders.dart';
 import 'repository.dart';
 import 'sample_data.dart';
 import 'screens/client_today_screen.dart';
@@ -180,6 +183,9 @@ class _Loading extends StatelessWidget {
 /// against the emulator still play them.
 const _playsVideos = !kIsWeb || bool.hasEnvironment('EMULATOR');
 
+/// Browsers have no reminders, and the iPhone app isn't set up yet.
+bool get _reminds => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
 /// The gym's own data, for whoever is logged in.
 class _Session extends StatefulWidget {
   const _Session({super.key, required this.account, required this.profile});
@@ -193,6 +199,35 @@ class _Session extends StatefulWidget {
 
 class _SessionState extends State<_Session> {
   late Store _store = _open();
+  Reminders? _reminders;
+  AppLifecycleListener? _resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    final clientId = widget.profile.clientId;
+    if (clientId == null || !_reminds) return;
+    final account = widget.account;
+    final reminders = _reminders = Reminders(
+      AndroidAlerts(account.db, uid: account.uid),
+      clientId: clientId,
+    );
+    account.beforeSignOut = reminders.forget;
+    account.addListener(_remind);
+    _resumed = AppLifecycleListener(onResume: _remind);
+    unawaited(reminders.open());
+  }
+
+  /// Keeps the phone's reminders in step with the client's workout days.
+  void _remind() {
+    final reminders = _reminders;
+    if (reminders == null || !_store.ready) return;
+    reminders.update(
+      _store.client(reminders.clientId),
+      trainedToday: _store.todaysWorkout(reminders.clientId) != null,
+      locksAt: widget.account.locksAt,
+    );
+  }
 
   Store _open() => Store(
     FirestoreRepository(
@@ -204,11 +239,14 @@ class _SessionState extends State<_Session> {
         ? FirebaseVideos(FirebaseStorage.instance, gymId: widget.profile.gymId)
         : null,
     onRefusedLate: widget.account.noteLostChanges,
-  );
+  )..addListener(_remind);
 
   @override
   void dispose() {
+    widget.account.removeListener(_remind);
+    _resumed?.dispose();
     _store.dispose();
+    _reminders?.dispose();
     super.dispose();
   }
 
@@ -221,7 +259,10 @@ class _SessionState extends State<_Session> {
   @override
   Widget build(BuildContext context) => StoreScope(
     store: _store,
-    child: _app('session', _SessionHome(widget.profile, _reopen)),
+    child: RemindersScope(
+      notifier: _reminders,
+      child: _app('session', _SessionHome(widget.profile, _reopen)),
+    ),
   );
 }
 

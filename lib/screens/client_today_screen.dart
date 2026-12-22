@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
 import 'food_screen.dart';
+import 'reminders_screen.dart';
 import 'video_screen.dart';
 
 /// The client's side of the app: today's workout, and today's food.
@@ -117,6 +118,7 @@ class _Preview extends StatelessWidget {
     return PageBody(
       bottom: 24,
       children: [
+        const RemindersOffer(),
         Text(
           "Today's workout: ${day.name}",
           style: Theme.of(context).textTheme.headlineSmall,
