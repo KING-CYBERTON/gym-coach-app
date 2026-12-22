@@ -179,7 +179,7 @@ class _Training extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 14,
           children: [
-            if (exercise?.move != null) MoveFigure(exercise!.move, size: 150),
+            MoveFigure(exercise?.move, size: 150),
             Plate(
               item: item,
               stage: client.stageOn(store.now()),

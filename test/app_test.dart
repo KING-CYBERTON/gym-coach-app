@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_coach/app.dart';
+import 'package:gym_coach/exercise_library.dart';
 import 'package:gym_coach/store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,7 +92,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add a new exercise'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).first, 'Burpees');
+    // What was typed carries over to the library, and on to the form.
+    await tester.tap(find.text('Add "zzz" as custom'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Tyre flip');
     await tester.tap(find.widgetWithText(FilledButton, 'Add exercise'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('More: Reps'));
@@ -99,9 +103,37 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     final item = store.plan('starter')!.days.first.items.last;
-    expect(store.exercise(item.exerciseId)!.name, 'Burpees');
+    expect(store.exercise(item.exerciseId)!.name, 'Tyre flip');
     expect(item.target.reps, 11);
     expect(store.exercise(item.exerciseId)!.move, isNull);
+  });
+
+  testWidgets('an exercise can be picked from the library', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Open as the instructor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Exercises'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'side pl');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Side plank'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add exercise'));
+    await tester.pumpAndSettle();
+    final e = store.exercises.singleWhere((e) => e.name == 'Side plank');
+    expect(e.move, Move.sidePlank);
+    expect(e.timed, isTrue);
+
+    // Picking it again opens the one already there.
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'side pl');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Already in your list'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit exercise'), findsOneWidget);
   });
 
   testWidgets('a new client starts on the plan for their stage', (

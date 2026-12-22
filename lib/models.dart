@@ -1,6 +1,8 @@
 /// The app's data. Each top-level class maps to one Firestore collection.
 library;
 
+import 'exercise_library.dart';
+
 /// How far a client is in their training. Plans are written for a stage.
 enum Stage {
   week1('Week 1'),
@@ -140,32 +142,6 @@ class Client {
   );
 }
 
-/// The movements the app can draw. See `widgets/move_figure.dart`.
-enum Move {
-  jumpingJack('Jumping jack', ['jumping jack', 'star jump']),
-  squat('Squat', ['squat']),
-  lunge('Lunge', ['lunge', 'split']),
-  hinge('Deadlift', ['deadlift', 'good morning', 'swing']),
-  pushUp('Push-up', ['push-up', 'push up', 'pushup', 'press-up', 'press up']),
-  benchPress('Bench press', ['bench press', 'chest press']),
-  overheadPress('Overhead press', ['shoulder press', 'overhead press']),
-  row('Row', ['row']),
-  pulldown('Pulldown', ['pulldown', 'pull down']),
-  curl('Curl', ['curl']),
-  plank('Plank', ['plank']),
-  sitUp('Sit-up', ['sit-up', 'sit up', 'situp', 'crunch']);
-
-  const Move(this.label, this._words);
-  final String label;
-  final List<String> _words;
-
-  /// The movement an exercise name suggests, if any.
-  static Move? guess(String name) {
-    final n = name.toLowerCase();
-    return values.where((m) => m._words.any(n.contains)).firstOrNull;
-  }
-}
-
 class Exercise {
   Exercise({
     required this.id,
@@ -189,7 +165,8 @@ class Exercise {
   /// Held for seconds instead of counted in reps, like a plank.
   bool timed;
 
-  /// The animation shown beside it.
+  /// The animation shown beside it. Null for a custom exercise, which gets
+  /// the shared one.
   Move? move;
 
   Map<String, dynamic> toJson() => {
@@ -207,10 +184,8 @@ class Exercise {
     note: j['note'],
     videoPath: j['videoPath'] ?? '',
     timed: j['timed'],
-    // Exercises saved before there were animations have no choice stored.
-    move: j.containsKey('move')
-        ? Move.values.where((m) => m.name == j['move']).firstOrNull
-        : Move.guess(j['name']),
+    // Also covers exercises saved before the library existed.
+    move: Move.named(j['move']) ?? libraryMove(j['name']),
   );
 }
 

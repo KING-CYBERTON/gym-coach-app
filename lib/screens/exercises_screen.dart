@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../exercise_library.dart';
 import '../models.dart';
 import '../report.dart';
 import '../store.dart';
@@ -10,6 +11,7 @@ import '../video_queue.dart';
 import '../videos.dart';
 import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
+import 'library_screen.dart';
 import 'video_screen.dart';
 
 class ExercisesScreen extends StatelessWidget {
@@ -23,7 +25,7 @@ class ExercisesScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Exercises')),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'add-exercise',
-        onPressed: () => openExerciseForm(context),
+        onPressed: () => addExercise(context),
         icon: const Icon(Icons.add),
         label: const Text('Add exercise'),
       ),
@@ -57,19 +59,40 @@ class ExercisesScreen extends StatelessWidget {
   }
 }
 
+/// Picks from the library or makes a custom exercise. Returns the saved
+/// exercise, or null when closed without saving.
+Future<Exercise?> addExercise(BuildContext context, {String search = ''}) =>
+    Navigator.push(
+      context,
+      MaterialPageRoute<Exercise>(
+        builder: (_) => LibraryScreen(search: search),
+      ),
+    );
+
 /// Returns the saved exercise, or null when closed without saving.
 Future<Exercise?> openExerciseForm(
   BuildContext context, {
   Exercise? exercise,
+  LibraryExercise? from,
+  String name = '',
 }) => Navigator.push(
   context,
-  MaterialPageRoute<Exercise>(builder: (_) => ExerciseForm(exercise: exercise)),
+  MaterialPageRoute<Exercise>(
+    builder: (_) => ExerciseForm(exercise: exercise, from: from, name: name),
+  ),
 );
 
 class ExerciseForm extends StatefulWidget {
-  const ExerciseForm({super.key, this.exercise});
+  const ExerciseForm({super.key, this.exercise, this.from, this.name = ''});
 
+  /// The one being edited, or null for a new one.
   final Exercise? exercise;
+
+  /// What a new one starts from. Null for a custom exercise.
+  final LibraryExercise? from;
+
+  /// The name a custom exercise starts with.
+  final String name;
 
   @override
   State<ExerciseForm> createState() => _ExerciseFormState();
@@ -77,7 +100,9 @@ class ExerciseForm extends StatefulWidget {
 
 class _ExerciseFormState extends State<ExerciseForm> {
   final _form = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.exercise?.name);
+  late final _name = TextEditingController(
+    text: widget.exercise?.name ?? widget.from?.name ?? widget.name,
+  );
   late final _note = TextEditingController(text: widget.exercise?.note);
 
   /// A new clip, sent once the exercise is saved.
@@ -90,14 +115,12 @@ class _ExerciseFormState extends State<ExerciseForm> {
   /// How far shrinking the new clip is, from 0 to 1. Null when it isn't.
   double? _shrinking;
 
-  late bool _timed = widget.exercise?.timed ?? false;
-  late Move? _move = widget.exercise?.move;
+  late bool _timed = widget.exercise?.timed ?? widget.from?.timed ?? false;
 
-  /// Comes first in the row, so it shows without scrolling.
-  late Move? _suggested = _move;
-
-  /// Until an animation is chosen by hand, it follows the name.
-  late bool _moveChosen = widget.exercise != null;
+  /// Stays with the exercise when it is renamed. A custom one gets the shared
+  /// animation, unless its name turns out to be in the library.
+  Move? get _move =>
+      widget.exercise?.move ?? widget.from?.move ?? libraryMove(_name.text);
 
   @override
   void dispose() {
@@ -119,15 +142,17 @@ class _ExerciseFormState extends State<ExerciseForm> {
         child: PageBody(
           bottom: 32,
           children: [
+            Center(
+              child: ListenableBuilder(
+                listenable: _name,
+                builder: (context, _) => MoveFigure(_move, size: 120),
+              ),
+            ),
+            const SizedBox(height: 14),
             TextFormField(
               controller: _name,
-              autofocus: old == null,
+              autofocus: _name.text.isEmpty,
               textCapitalization: TextCapitalization.sentences,
-              onChanged: (v) {
-                if (!_moveChosen) {
-                  setState(() => _move = _suggested = Move.guess(v));
-                }
-              },
               decoration: const InputDecoration(
                 labelText: 'Name',
                 hintText: 'Jumping jacks',
@@ -163,24 +188,6 @@ class _ExerciseFormState extends State<ExerciseForm> {
                 subtitle: const Text('Count seconds, not reps, like a plank'),
                 value: _timed,
                 onChanged: (v) => setState(() => _timed = v),
-              ),
-            ),
-            const SectionTitle('Animation'),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 8,
-                children: [
-                  for (final m in {_suggested, ...Move.values, null})
-                    _MoveChoice(
-                      move: m,
-                      chosen: m == _move,
-                      onTap: () => setState(() {
-                        _move = m;
-                        _moveChosen = true;
-                      }),
-                    ),
-                ],
               ),
             ),
             const SizedBox(height: 20),
@@ -430,53 +437,6 @@ class _ExerciseFormState extends State<ExerciseForm> {
     Navigator.pop(context);
     store.deleteExercise(e);
   }
-}
-
-class _MoveChoice extends StatelessWidget {
-  const _MoveChoice({
-    required this.move,
-    required this.chosen,
-    required this.onTap,
-  });
-
-  final Move? move;
-  final bool chosen;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: chosen,
-    child: Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(width: chosen ? 2.5 : 1, color: chosen ? ink : line),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          width: 104,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-            child: Column(
-              children: [
-                MoveFigure(move, size: 60),
-                const SizedBox(height: 4),
-                Text(
-                  move?.label ?? 'None',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 /// Whether an exercise has a video, or one that is still on its way.
