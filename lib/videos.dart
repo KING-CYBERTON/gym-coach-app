@@ -16,6 +16,8 @@ const maxVideoBytes = 100 * 1024 * 1024;
 
 /// The gym's exercise videos. `storage.rules` decides who can open each one.
 abstract class Videos {
+  String get gymId;
+
   /// Returns where the video was put, to keep on the exercise.
   Future<String> upload(
     String exerciseId,
@@ -54,6 +56,8 @@ class FirebaseVideos implements Videos {
   FirebaseVideos(this._storage, {required this.gymId});
 
   final FirebaseStorage _storage;
+
+  @override
   final String gymId;
 
   @override
@@ -119,6 +123,48 @@ class FirebaseVideos implements Videos {
   Future<void> remove(String path) => _storage.ref(path).delete();
 }
 
+/// Why sending failed, in words for the instructor. Null when it was only the
+/// connection, which sorts itself out.
+String? uploadProblem(Object error) {
+  if (error is! FirebaseException) return 'It could not be sent ($error)';
+  return switch (error.code) {
+    'retry-limit-exceeded' || 'canceled' => null,
+    'unauthorized' =>
+      "The gym's online storage refused it. Its rules need to be updated.",
+    'unauthenticated' => 'Log out and log in again, then it will be sent.',
+    'quota-exceeded' => "The gym's online storage is full.",
+    'bucket-not-found' ||
+    'project-not-found' => "The gym's online storage isn't switched on.",
+    final code => 'It could not be sent ($code)',
+  };
+}
+
+String _megabytes(int bytes) => '${(bytes / (1024 * 1024)).ceil()} MB';
+
+/// Says a clip is too big to send, or null when it fits.
+String? sizeProblem(int bytes) => bytes < maxVideoBytes
+    ? null
+    : 'This video is ${_megabytes(bytes)}. The most the app can send is '
+          '${_megabytes(maxVideoBytes)}. Record a shorter one, or lower the '
+          "camera's video quality.";
+
+/// Clears up a file the app made for itself. The camera and the gallery hand
+/// over copies in the app's own folders. Anything else is the person's file,
+/// so it is left alone.
+Future<void> deleteOwnCopy(String path) async {
+  try {
+    final own = [
+      await getTemporaryDirectory(),
+      await getApplicationSupportDirectory(),
+    ];
+    if (own.any((d) => path.startsWith('${d.path}/'))) {
+      await File(path).delete();
+    }
+  } catch (e) {
+    debugPrint('Clearing up a file failed: $e');
+  }
+}
+
 /// Makes a clip about 10 MB for 30 seconds. Phones record several times that,
 /// which would cost the clients who watch it data and the gym storage.
 ///
@@ -147,7 +193,10 @@ Future<File?> shrink(
       android: AndroidConfig(isSharedStorage: false),
       ios: IOSConfig(saveInGallery: false),
     );
-    if (result is OnSuccess) return File(result.destinationPath);
+    if (result is OnSuccess) {
+      await deleteOwnCopy(file.path);
+      return File(result.destinationPath);
+    }
     if (result is OnFailure) {
       debugPrint('Shrinking a video failed: ${result.message}');
     }
@@ -167,8 +216,10 @@ Future<String?> videoProblem(XFile file) async {
       : VideoPlayerController.file(File(file.path));
   try {
     await player.initialize();
-    return player.value.duration > maxVideoLength + const Duration(seconds: 1)
-        ? 'That video is too long. Keep it to about 30 seconds.'
+    final length = player.value.duration;
+    return length > maxVideoLength + const Duration(seconds: 1)
+        ? 'This video is ${length.inSeconds} seconds long. Keep it to '
+              '${maxVideoLength.inSeconds} seconds or less.'
         : null;
   } catch (_) {
     return "This phone can't play that video. Choose another one.";

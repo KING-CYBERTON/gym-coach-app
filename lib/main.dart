@@ -30,6 +30,8 @@ Future<Account?> _connect() async {
   final db = FirebaseFirestore.instance;
   // On by default on phones. In a browser it has to be asked for.
   db.settings = const Settings(persistenceEnabled: true);
+  // After this the app keeps the video and tries again by itself.
+  FirebaseStorage.instance.setMaxUploadRetryTime(const Duration(minutes: 2));
   if (_emulator.isNotEmpty) {
     await auth.useAuthEmulator(_emulator, 9099);
     db.useFirestoreEmulator(_emulator, 8080);

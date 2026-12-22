@@ -6,12 +6,22 @@ import 'package:flutter/widgets.dart';
 import 'models.dart';
 import 'repository.dart';
 import 'sample_data.dart';
+import 'video_queue.dart';
 import 'videos.dart';
 
 /// Holds the data on screen and the rules for changing it.
 class Store extends ChangeNotifier {
-  Store(this._repo, {DateTime Function()? now, this.videos})
-    : now = now ?? DateTime.now {
+  Store(
+    this._repo, {
+    DateTime Function()? now,
+    this.videos,
+    VideoQueue Function(Videos, void Function(String, String))? queue,
+  }) : now = now ?? DateTime.now {
+    if (videos case final v?) {
+      waitingVideos = queue == null
+          ? VideoQueue(v, onSent: _videoSent)
+          : queue(v, _videoSent);
+    }
     _sub = _repo.watch().listen(
       _onSnapshot,
       onError: (Object e) {
@@ -27,6 +37,9 @@ class Store extends ChangeNotifier {
 
   /// Null in the trial, where there is nowhere to keep them.
   final Videos? videos;
+
+  /// New clips on their way to [videos].
+  VideoQueue? waitingVideos;
 
   final Map<String, Client> _clients = {};
   final Map<String, Exercise> _exercises = {};
@@ -67,11 +80,13 @@ class Store extends ChangeNotifier {
     }
     _arrived.add(s.collection);
     notifyListeners();
+    if (ready) waitingVideos?.start();
   }
 
   @override
   void dispose() {
     _sub.cancel();
+    waitingVideos?.dispose();
     super.dispose();
   }
 
@@ -284,6 +299,15 @@ class Store extends ChangeNotifier {
     _exercises.remove(e.id);
     _remove('exercises', e.id);
     if (e.videoPath.isNotEmpty) removeVideo(e.videoPath);
+    waitingVideos?.remove(e.id);
+  }
+
+  void _videoSent(String exerciseId, String path) {
+    final e = _exercises[exerciseId];
+    if (e == null) return removeVideo(path);
+    final before = e.videoPath;
+    saveExercise(e..videoPath = path);
+    if (before.isNotEmpty) removeVideo(before);
   }
 
   /// A file left behind only costs a little space, so this fails quietly.
