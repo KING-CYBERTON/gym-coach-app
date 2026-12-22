@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo in one colour, for phones that tint icons to match the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <group
+        android:translateX="384"
+        android:translateY="384">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M-39.66 167.37A172 172 0 0 1 -159.85 -63.51L-99.86 -35.55A106 106 0 0 0 -28.16 102.19Z"/>
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M-151.40 -81.63A172 172 0 0 1 120.92 -122.32L71.74 -78.03A106 106 0 0 0 -91.42 -53.65Z"/>
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M-19.97 170.84A172 172 0 0 0 172 0L0 0L0 60L87.38 60A106 106 0 0 1 -8.49 105.66Z"/>
+    </group>
+</vector>
