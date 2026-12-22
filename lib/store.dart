@@ -162,6 +162,20 @@ class Store extends ChangeNotifier {
     ];
   }
 
+  /// What the gym did in the last 30 days. A workout nobody marked a set in
+  /// isn't counted.
+  ({int sessions, int clients, int sets}) get lastMonth {
+    final from = now().subtract(const Duration(days: 30));
+    final done = _workouts.values.where(
+      (w) => w.setsDone > 0 && w.startedAt.isAfter(from),
+    );
+    return (
+      sessions: done.length,
+      clients: {for (final w in done) w.clientId}.length,
+      sets: done.fold(0, (n, w) => n + w.setsDone),
+    );
+  }
+
   Workout? todaysWorkout(String clientId) =>
       board.where((w) => w.clientId == clientId).firstOrNull;
 
