@@ -269,3 +269,12 @@ test('an instructor sees their own fee and cannot change it', async () => {
   await no(getDoc(doc(as('coach'), 'payments/TLM0000001')));
   await no(setDoc(doc(as('coach'), 'accounts/123456'), { gymId: 'coach' }));
 });
+
+test('only the instructor who asked for a PIN prompt can watch it', async () => {
+  await env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), 'prompts/x'), { gymId: 'coach', status: 'waiting' }));
+  await yes(getDoc(doc(as('coach'), 'prompts/x')));
+  await no(getDoc(doc(as('rival'), 'prompts/x')));
+  await no(getDoc(doc(as('amy'), 'prompts/x')));
+  await no(updateDoc(doc(as('coach'), 'prompts/x'), { status: 'paid' }));
+});

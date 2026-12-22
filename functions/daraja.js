@@ -9,7 +9,8 @@ export class Daraja {
   #token;
 
   constructor({ where, key, secret, fetch = globalThis.fetch }) {
-    this.host = HOSTS[where];
+    // The tests stand in for Safaricom at DARAJA_HOST.
+    this.host = process.env.DARAJA_HOST ?? HOSTS[where];
     if (!this.host) throw new Error('Choose sandbox or production');
     Object.assign(this, { key, secret, fetch });
   }
@@ -49,6 +50,30 @@ export class Daraja {
     });
     if (String(answer.ResponseCode) !== '0') {
       throw new Error(`Safaricom refused: ${JSON.stringify(answer)}`);
+    }
+  }
+
+  /**
+   * Sends the PIN prompt to a phone. Only for a Paybill. Safaricom posts the
+   * result to `address`.
+   */
+  async askForPin({ shortCode, passkey, phone, shillings, account, address, now = new Date() }) {
+    const timestamp = nairobiTime(now).replace(/\D/g, '');
+    const answer = await this.#post('Sending the prompt', '/mpesa/stkpush/v1/processrequest', {
+      BusinessShortCode: shortCode,
+      Password: Buffer.from(`${shortCode}${passkey}${timestamp}`).toString('base64'),
+      Timestamp: timestamp,
+      TransactionType: 'CustomerPayBillOnline',
+      Amount: shillings,
+      PartyA: phone,
+      PartyB: shortCode,
+      PhoneNumber: phone,
+      CallBackURL: address,
+      AccountReference: account,
+      TransactionDesc: 'Gym Coach',
+    });
+    if (String(answer.ResponseCode) !== '0') {
+      throw new Error(`Safaricom refused the prompt (code ${answer.ResponseCode})`);
     }
   }
 

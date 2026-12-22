@@ -1,11 +1,13 @@
 // Runs the functions against local copies of Firebase, with made-up calls in
 // the shape Safaricom sends. Needs Java. Run `npm test`.
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { createServer } from 'node:http';
+import { after, before, beforeEach, test } from 'node:test';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import {
-  addMonths, applyPayment, Billing, findMissed, readPayment, removePayment,
+  addMonths, applyPayment, Billing, cleanPhone, findMissed, readPayment, removePayment,
+  shillingsDue,
 } from '../billing.js';
 import { Daraja } from '../daraja.js';
 import { todaysWorkoutName } from '../workout.js';
@@ -19,11 +21,22 @@ initializeApp({ projectId: PROJECT });
 const db = getFirestore();
 
 let coach;
+// Background functions from the last test can still be holding a record, and
+// then the emulator doesn't clear everything.
+async function emptyDatabase() {
+  for (let i = 0; i < 20; i++) {
+    await fetch(
+      `http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`,
+      { method: 'DELETE' },
+    );
+    if ((await db.listCollections()).length === 0) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail('the database could not be cleared');
+}
+
 beforeEach(async () => {
-  await fetch(
-    `http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`,
-    { method: 'DELETE' },
-  );
+  await emptyDatabase();
   coach = await signUp();
   await db.doc(`users/${coach.uid}`).set({ gymId: coach.uid, clientId: null });
 });
@@ -41,7 +54,8 @@ async function signUp() {
   return { uid: localId, idToken };
 }
 
-async function call(name, who, data = {}) {
+const call = async (name, who, data) => (await callFor(name, who, data)).error?.status ?? 'OK';
+async function callFor(name, who, data = {}) {
   const res = await fetch(`${functions}/${name}`, {
     method: 'POST',
     headers: {
@@ -50,7 +64,7 @@ async function call(name, who, data = {}) {
     },
     body: JSON.stringify({ data }),
   });
-  return (await res.json()).error?.status ?? 'OK';
+  return res.json();
 }
 
 const safaricom = (fields = {}) => ({
@@ -364,4 +378,105 @@ test('a gym opened before payments were listed can still pay', async () => {
   await db.doc(`billing/${coach.uid}`).update({ recentPayments: FieldValue.delete() });
   await send({ BillRefNumber: account });
   assert.deepEqual((await gym()).recentPayments, [(await gym()).lastPayment]);
+});
+
+// Stands in for Safaricom at DARAJA_HOST and keeps the prompts it is asked for.
+const asked = [];
+let promptAnswer = { ResponseCode: '0' };
+const safaricomServer = createServer(async (req, res) => {
+  let body = '';
+  for await (const part of req) body += part;
+  if (req.url.includes('/stkpush/')) asked.push(JSON.parse(body));
+  res.end(JSON.stringify(req.url.includes('/oauth/') ? { access_token: 't' } : promptAnswer));
+});
+before(() => new Promise((r) => safaricomServer.listen(5999, '127.0.0.1', r)));
+after(() => safaricomServer.close());
+
+const promptResult = (id, ResultCode, Item) => fetch(`${functions}/paymentIn/test-token/prompt/${id}`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    Body: {
+      stkCallback: {
+        MerchantRequestID: 'm', CheckoutRequestID: 'c', ResultCode, ResultDesc: '',
+        ...(Item && { CallbackMetadata: { Item } }),
+      },
+    },
+  }),
+});
+const paidItems = [
+  { Name: 'Amount', Value: 1500 },
+  { Name: 'MpesaReceiptNumber', Value: 'TLM0000001' },
+  { Name: 'TransactionDate', Value: 20261222180000 },
+  { Name: 'PhoneNumber', Value: 254712345678 },
+];
+const prompt = async (id) => (await db.doc(`prompts/${id}`).get()).data();
+const skipTheWait = () => db.doc(`billing/${coach.uid}`).update({ 'prompts.at': new Date(0) });
+
+test('the website asks for a PIN, and the payment counts once', async () => {
+  const { result: price } = await callFor('openBilling', coach);
+  assert.deepEqual(price, { monthlyCents: 150000, paybill: '600000' });
+  const before = await gym();
+  asked.length = 0;
+  const { result: { id } } = await callFor('startPayment', coach, { phone: '0712 345 678' });
+  assert.equal((await prompt(id)).status, 'waiting');
+  const [sent] = asked;
+  assert.equal(sent.Amount, 1500);
+  assert.equal(sent.PartyA, '254712345678');
+  assert.equal(sent.AccountReference, before.account);
+  assert.equal(Buffer.from(sent.Password, 'base64').toString(), `600000passkey${sent.Timestamp}`);
+  assert.ok(sent.CallBackURL.endsWith(`/paymentIn/test-token/prompt/${id}`));
+
+  // Safaricom reports it both ways.
+  assert.equal((await promptResult(id, 0, paidItems)).status, 200);
+  assert.equal((await send({ BillRefNumber: before.account })).status, 200);
+  const after = await gym();
+  assert.equal(after.paidUntil.toMillis(), addMonths(before.paidUntil.toDate(), 1).getTime());
+  assert.equal(after.recentPayments.length, 1);
+  assert.equal((await prompt(id)).status, 'paid');
+  // A late failure doesn't undo it.
+  await promptResult(id, 1032);
+  assert.equal((await prompt(id)).status, 'paid');
+});
+
+test('a prompt that is not paid says why and changes nothing', async () => {
+  await call('openBilling', coach);
+  const { paidUntil } = await gym();
+  for (const [code, reason] of [[1032, 'cancelled'], ['1', 'lowBalance'], [9999, 'failed']]) {
+    const { result: { id } } = await callFor('startPayment', coach, { phone: '0712345678' });
+    assert.equal((await promptResult(id, code)).status, 200);
+    const { status, reason: given } = await prompt(id);
+    assert.deepEqual([status, given], ['failed', reason]);
+    await skipTheWait();
+  }
+  assert.equal((await promptResult('zz', 0, paidItems)).status, 404);
+  assert.equal((await promptResult('0'.repeat(24), 0, paidItems)).status, 200);
+  assert.deepEqual((await gym()).paidUntil, paidUntil);
+
+  promptAnswer = { ResponseCode: '1' };
+  assert.equal(await call('startPayment', coach, { phone: '0712345678' }), 'UNAVAILABLE');
+  promptAnswer = { ResponseCode: '0' };
+});
+
+test('prompts are limited, and only for instructors', async () => {
+  await call('openBilling', coach);
+  const ask = (who, phone = '0712345678') => call('startPayment', who, { phone });
+  assert.equal(await ask(null), 'UNAUTHENTICATED');
+  assert.equal(await ask(coach, '020 1234'), 'INVALID_ARGUMENT');
+  assert.equal(await ask(coach), 'OK');
+  assert.equal(await ask(coach), 'RESOURCE_EXHAUSTED');
+  await db.doc(`billing/${coach.uid}`).update({ 'prompts.count': 10 });
+  await skipTheWait();
+  assert.equal(await ask(coach), 'RESOURCE_EXHAUSTED');
+});
+
+test('phone numbers and amounts are worked out', () => {
+  for (const typed of ['0712345678', '+254 712 345 678', '712345678']) {
+    assert.equal(cleanPhone(typed), '254712345678');
+  }
+  assert.equal(cleanPhone('0110 123 456'), '254110123456');
+  assert.equal(cleanPhone('0612345678'), null);
+  assert.equal(shillingsDue(150000, 0), 1500);
+  assert.equal(shillingsDue(150000, 49950), 1001);
+  assert.equal(shillingsDue(150000, 200000), 1);
 });
