@@ -241,7 +241,11 @@ export const lockChanged = onDocumentWritten(
 
 export const loginAdded = onDocumentCreated(
   { document: 'users/{uid}', retry: true },
-  (event) => billing().copyLock(event.data.data().gymId, event.params.uid),
+  async (event) => {
+    // The login can be deleted before this runs.
+    const gymId = event.data?.data()?.gymId;
+    if (gymId) await billing().copyLock(gymId, event.params.uid);
+  },
 );
 
 export const todaysWorkout = onCall(async (request) => {

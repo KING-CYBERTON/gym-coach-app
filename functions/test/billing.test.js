@@ -337,9 +337,10 @@ test('a reversed payment nobody used cannot be claimed', async () => {
 });
 
 test('a payment from a gym that has gone can still be marked as reversed', async () => {
-  await db.doc('payments/TLM0000001').set({ gymId: 'gone', cents: 150000, monthlyCents: 150000, reversed: true });
+  // A code of its own, so the last test's background function can't get to it first.
+  await db.doc('payments/TLM0000777').set({ gymId: 'gone', cents: 150000, monthlyCents: 150000, reversed: true });
   const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
-  assert.equal(await billing.takeBack('TLM0000001'), true);
+  assert.equal(await billing.takeBack('TLM0000777'), true);
   assert.equal((await db.doc('billing/gone').get()).exists, false);
 });
 
