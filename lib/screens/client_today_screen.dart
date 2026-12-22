@@ -1,0 +1,304 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../models.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/plate.dart';
+
+/// What the client sees: their own exercises and reps for today, one at a
+/// time, with one button to press after each set.
+class ClientTodayScreen extends StatelessWidget {
+  const ClientTodayScreen({super.key, required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final c = store.client(clientId);
+    if (c == null) return const Scaffold();
+    final w = store.todaysWorkout(c.id);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(c.name),
+        actions: [
+          Center(child: StageLabel(c, fontSize: 16)),
+          const SizedBox(width: 16),
+        ],
+      ),
+      body: SafeArea(
+        child: w == null
+            ? _Preview(client: c)
+            : w.finished
+            ? _Finished(workout: w, client: c)
+            : _Training(workout: w, client: c),
+      ),
+    );
+  }
+}
+
+class _Preview extends StatelessWidget {
+  const _Preview({required this.client});
+
+  final Client client;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final day = store.nextDay(client);
+    if (day == null) {
+      return const Center(
+        child: EmptyNote(
+          title: 'Your plan is on its way',
+          body: 'Your instructor still has to choose a plan for you.',
+        ),
+      );
+    }
+    return PageBody(
+      bottom: 24,
+      children: [
+        Text(
+          "Today's workout: ${day.name}",
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Column(
+            children: [
+              for (final (i, item) in day.items.indexed) ...[
+                if (i > 0) const Divider(),
+                ListTile(
+                  title: Text(
+                    store.exercise(item.exerciseId)?.name ?? 'Exercise',
+                  ),
+                  subtitle: Text(
+                    describeTarget(
+                      store.targetFor(client, item),
+                      timed: store.exercise(item.exerciseId)?.timed ?? false,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: () => store.checkIn(client),
+          child: const Text('Start workout'),
+        ),
+      ],
+    );
+  }
+}
+
+class _Training extends StatelessWidget {
+  const _Training({required this.workout, required this.client});
+
+  final Workout workout;
+  final Client client;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final w = workout;
+    final item = w.currentItem;
+    final exercise = store.exercise(item.exerciseId);
+    return PageBody(
+      bottom: 24,
+      children: [
+        Text(
+          item.name,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 14),
+        Center(
+          child: Plate(
+            item: item,
+            stage: client.stageOn(store.now()),
+            size: 212,
+            showUnit: true,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          [
+            'Set ${item.done + 1} of ${item.target.sets}',
+            if (item.target.kg > 0) formatKg(item.target.kg),
+          ].join(' · '),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+        ),
+        if (exercise != null && exercise.note.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            exercise.note,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16, color: inkSoft),
+          ),
+        ],
+        if (exercise != null && exercise.videoUrl.isNotEmpty)
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _openVideo(context, exercise.videoUrl),
+              icon: const Icon(Icons.play_circle_outline),
+              label: const Text('Watch how'),
+            ),
+          ),
+        const SizedBox(height: 18),
+        RestClock(
+          until: w.restUntil,
+          builder: (context, time) => FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(64),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () => store.endRest(w),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                children: [
+                  Text('Rest $time', style: numerals(28)),
+                  const SizedBox(width: 14),
+                  const Text("I'm ready"),
+                ],
+              ),
+            ),
+          ),
+          after: FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(64),
+              textStyle: const TextStyle(
+                fontFamily: 'Barlow',
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            onPressed: () => store.setDone(w),
+            child: const Text('Set done'),
+          ),
+        ),
+        // Always takes its space, so the list below doesn't jump.
+        Visibility.maintain(
+          visible: w.setsDone > 0,
+          child: Center(
+            child: TextButton(
+              onPressed: () => _undoLast(store),
+              child: const Text('Undo last set'),
+            ),
+          ),
+        ),
+        const SectionTitle("Today's exercises"),
+        Card(
+          child: Column(
+            children: [
+              for (final (i, other) in w.items.indexed) ...[
+                if (i > 0) const Divider(),
+                ListTile(
+                  title: Text(
+                    other.name,
+                    style: TextStyle(
+                      fontWeight: other == item
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                    ),
+                  ),
+                  subtitle: Text(
+                    describeTarget(other.target, timed: other.timed),
+                  ),
+                  trailing: other.complete
+                      ? const Icon(Icons.check_circle, semanticLabel: 'Done')
+                      : other == item
+                      ? const Text(
+                          'Now',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )
+                      : TextButton(
+                          onPressed: () => store.switchTo(w, other),
+                          child: const Text('Do now'),
+                        ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The last set is on the current exercise, or on the one before it when
+  /// that was just completed.
+  void _undoLast(Store store) {
+    final w = workout;
+    for (var step = 0; step < w.items.length; step++) {
+      final item = w.items[(w.current - step) % w.items.length];
+      if (item.done > 0) {
+        store.undoSet(w, item);
+        return;
+      }
+    }
+  }
+
+  Future<void> _openVideo(BuildContext context, String url) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && context.mounted) {
+      showNote(context, "Couldn't open the video. The link is $url");
+    }
+  }
+}
+
+class _Finished extends StatelessWidget {
+  const _Finished({required this.workout, required this.client});
+
+  final Workout workout;
+  final Client client;
+
+  @override
+  Widget build(BuildContext context) => PageBody(
+    bottom: 24,
+    children: [
+      const SizedBox(height: 12),
+      Text('Done for today', style: Theme.of(context).textTheme.headlineMedium),
+      const SizedBox(height: 4),
+      Text(
+        '${workout.setsDone} of ${workout.setsTotal} sets finished',
+        style: const TextStyle(fontSize: 17, color: inkSoft),
+      ),
+      const SizedBox(height: 16),
+      Card(
+        child: Column(
+          children: [
+            for (final (i, item) in workout.items.indexed) ...[
+              if (i > 0) const Divider(),
+              ListTile(
+                title: Text(item.name),
+                subtitle: Text(describeTarget(item.target, timed: item.timed)),
+                trailing: Text(
+                  '${item.done} of ${item.target.sets}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ],
+  );
+}
