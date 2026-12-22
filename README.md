@@ -68,8 +68,11 @@ app. Each gym has its own six-digit account number.
   instructor can use it by entering its M-Pesa code.
 - A Till has no account numbers, so with a Till every payment needs its code
   entered. Use a Paybill if you can.
-- A payment that Safaricom reverses, or never reports, has to be put right by
-  hand in `billing` in the Firebase console.
+- Every 6 hours `findMissedPayments` asks Safaricom for the last 47 hours of
+  payments and adds any that were never reported.
+- Safaricom doesn't tell us about a reversed payment. To take one back, open it
+  under `payments` in the Firebase console and add `reversed` = `true`
+  (boolean). The gym loses what that payment gave it.
 
 ### Switching it on
 
@@ -82,7 +85,7 @@ npx firebase functions:secrets:set MPESA_CONSUMER_KEY --project gym-coach-dd1c5
 npx firebase functions:secrets:set MPESA_CONSUMER_SECRET --project gym-coach-dd1c5
 npx firebase functions:secrets:set PAYMENT_URL_TOKEN --project gym-coach-dd1c5
 npm run deploy
-npm run connect -- sandbox <test Paybill from the Daraja portal>
+npm run connect -- sandbox <test Paybill from the Daraja portal> <2547XXXXXXXX>
 ```
 
 The first two come from the app you create on the
@@ -90,12 +93,16 @@ The first two come from the app you create on the
 paste the output of
 `node -e "console.log(crypto.randomBytes(32).toString('hex'))"`. The first
 deploy asks for the monthly price and saves it in
-`functions/.env.gym-coach-dd1c5`. To change the price, edit that file and
+`functions/.env.gym-coach-dd1c5`. Put the Paybill in that file too, as
+`MPESA_SHORT_CODE`, or missed payments aren't looked for. To change the price, edit that file and
 deploy again. Then publish `firestore.rules` and `storage.rules`.
 
 **Going live:** set all three secrets again, with the live Daraja keys and a new
-`PAYMENT_URL_TOKEN`, so test payments can't count as real ones. Deploy, then run
-`npm run connect -- production <your Paybill>`. Safaricom accepts the live
+`PAYMENT_URL_TOKEN`, so test payments can't count as real ones. In `.env.gym-coach-dd1c5`, set
+`MPESA_WHERE=production` and your own `MPESA_SHORT_CODE`. Deploy, then run
+`npm run connect -- production <your Paybill> <Safaricom line on the account>`.
+Looking up missed payments may first need Safaricom to allow the Pull
+Transactions API for your Paybill. Safaricom accepts the live
 address once: changing it later means deleting it first on the Daraja portal.
 
 ## How the code is arranged

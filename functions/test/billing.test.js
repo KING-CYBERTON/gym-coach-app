@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { addMonths, applyPayment, Billing, readPayment } from '../billing.js';
+import {
+  addMonths, applyPayment, Billing, findMissed, readPayment, removePayment,
+} from '../billing.js';
+import { Daraja } from '../daraja.js';
 import { todaysWorkoutName } from '../workout.js';
 
 const PROJECT = 'demo-gym-coach';
@@ -244,4 +247,85 @@ test('a client can get the name of today\'s workout and nothing more', async () 
   assert.equal(await call('todaysWorkout', amy), 'OK');
   assert.equal(await call('todaysWorkout', coach), 'PERMISSION_DENIED');
   assert.equal(await call('todaysWorkout', null), 'UNAUTHENTICATED');
+});
+
+const daysOn = (d) => new Date(`${d}T12:00:00+03:00`);
+
+test('payments Safaricom never reported are found, once', async () => {
+  await call('openBilling', coach);
+  const { account, paidUntil } = await gym();
+  await send({ BillRefNumber: account, TransID: 'TLM0000001' });
+  const row = (transactionId, billreference) => ({
+    transactionId, billreference, amount: '1500.00', trxDate: '2026-12-22T10:13:00Z',
+    msisdn: 254700000000, transactiontype: 'c2b-pay-bill-debit',
+  });
+  const pages = {
+    0: { ResponseCode: '1000', Response: [[row('TLM0000001', account), row('TLM0000002', account)]] },
+    2: { ResponseCode: '1000', Response: [[row('TLM0000003', 'typo')]] },
+    3: { ResponseCode: '1001', Response: [] },
+  };
+  const asked = [];
+  const daraja = new Daraja({
+    where: 'sandbox', key: 'k', secret: 's',
+    fetch: async (url, options) => {
+      if (url.includes('/oauth/')) return new Response('{"access_token":"t"}');
+      const body = JSON.parse(options.body);
+      asked.push(body);
+      return new Response(JSON.stringify(pages[body.OffSetValue]));
+    },
+  });
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
+  const now = new Date('2026-12-22T15:00:00Z');
+  assert.deepEqual(await findMissed(daraja, billing, '600000', now),
+    { codes: ['TLM0000002', 'TLM0000003'], unread: 0 });
+  assert.equal(asked[0].StartDate, '2026-12-20 19:00:00');
+  assert.equal(asked[0].EndDate, '2026-12-22 18:00:00');
+  assert.deepEqual(await findMissed(daraja, billing, '600000', now), { codes: [], unread: 0 });
+  const twoMonths = addMonths(addMonths(paidUntil.toDate(), 1), 1);
+  assert.equal((await gym()).paidUntil.toMillis(), twoMonths.getTime());
+});
+
+test('an answer that can\'t be read is a failure, not an empty list', async () => {
+  const daraja = (answer) => new Daraja({
+    where: 'sandbox', key: 'k', secret: 's',
+    fetch: async (url) => new Response(url.includes('/oauth/') ? '{}' : JSON.stringify(answer)),
+  });
+  const look = (answer) => daraja(answer).paymentsBetween('600000', new Date(), new Date());
+  await assert.rejects(look({ ResponseCode: '1000', Data: [{}] }));
+  await assert.rejects(look({ ResponseCode: '500' }));
+  assert.deepEqual(await look({ ResponseCode: '1001' }), []);
+});
+
+test('a reversed payment is taken back, once', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  await send({ BillRefNumber: before.account, TransAmount: '1600' });
+  const payment = db.doc('payments/TLM0000001');
+  await payment.update({ reversed: true });
+  for (let i = 0; i < 50 && !(await payment.get()).data().takenBackAt; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok((await payment.get()).data().takenBackAt);
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
+  assert.equal(await billing.takeBack('TLM0000001'), false);
+  const after = await gym();
+  assert.equal(after.creditCents, 0);
+  assert.equal(after.lastPayment, null);
+  assert.equal(after.paidUntil.toMillis(),
+    addMonths(addMonths(before.paidUntil.toDate(), 1), -1).getTime());
+});
+
+test('a reversed payment nobody used cannot be claimed', async () => {
+  await call('openBilling', coach);
+  await send({ BillRefNumber: 'typo' });
+  await db.doc('payments/TLM0000001').update({ reversed: true });
+  assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'NOT_FOUND');
+});
+
+test('taking back a part payment only takes a month when it has to', () => {
+  const due = { creditCents: 60000, paidUntil: daysOn('2027-03-10'), locksAt: daysOn('2027-03-13') };
+  assert.deepEqual(removePayment(due, 50000, 150000), { ...due, creditCents: 10000 });
+  assert.deepEqual(removePayment(due, 100000, 150000), {
+    creditCents: 110000, paidUntil: daysOn('2027-02-10'), locksAt: daysOn('2027-02-13'),
+  });
 });

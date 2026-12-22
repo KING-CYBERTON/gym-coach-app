@@ -5,6 +5,8 @@
 // - `openBilling` gives a gym its account number and free days.
 // - `claimPayment` lets an instructor use a payment that arrived without a
 //   right account number, by its M-Pesa code.
+// - `findMissedPayments` asks Safaricom for payments it never reported.
+// - `paymentChanged` takes back a payment marked as reversed.
 // - `lockChanged` and `loginAdded` tell each login when its gym locks.
 // - `todaysWorkout` gives a client the name of today's workout and nothing
 //   else, which is all they can see while the gym is locked.
@@ -12,10 +14,12 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger, setGlobalOptions } from 'firebase-functions';
-import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/firestore';
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/firestore';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/https';
-import { defineInt, defineSecret } from 'firebase-functions/params';
-import { Billing, readPayment } from './billing.js';
+import { defineInt, defineSecret, defineString } from 'firebase-functions/params';
+import { onSchedule } from 'firebase-functions/scheduler';
+import { Billing, findMissed, readPayment } from './billing.js';
+import { Daraja } from './daraja.js';
 import { todaysWorkoutName } from './workout.js';
 
 setGlobalOptions({ region: 'africa-south1', maxInstances: 5 });
@@ -27,6 +31,16 @@ const freeDays = defineInt('FREE_DAYS', {
   default: 30,
   description: 'How many free days a new gym gets',
 });
+const shortCode = defineString('MPESA_SHORT_CODE', {
+  default: '',
+  description: 'The Paybill or Till. Leave empty until there is one',
+});
+const mpesaWhere = defineString('MPESA_WHERE', {
+  default: 'sandbox',
+  description: 'sandbox or production',
+});
+const mpesaKey = defineSecret('MPESA_CONSUMER_KEY');
+const mpesaSecret = defineSecret('MPESA_CONSUMER_SECRET');
 // Safaricom doesn't sign its calls. This hard-to-guess part of the address is
 // what shows that a call comes from them.
 const urlToken = defineSecret('PAYMENT_URL_TOKEN');
@@ -112,6 +126,45 @@ export const claimPayment = onCall(async (request) => {
       throw new HttpsError('not-found', "That code doesn't match an unused payment.");
   }
 });
+
+// Safaricom's list goes back 48 hours, so each payment is looked for several
+// times. In Belgium because the timer may not be offered in Johannesburg.
+export const findMissedPayments = onSchedule(
+  {
+    schedule: 'every 6 hours',
+    region: 'europe-west1',
+    secrets: [mpesaKey, mpesaSecret],
+    maxInstances: 1,
+  },
+  async () => {
+    if (!shortCode.value()) {
+      logger.info('No Paybill or Till yet');
+      return;
+    }
+    const daraja = new Daraja({
+      where: mpesaWhere.value(),
+      key: mpesaKey.value().trim(),
+      secret: mpesaSecret.value().trim(),
+    });
+    const missed = await findMissed(daraja, billing(), shortCode.value(), new Date());
+    if (missed.unread > 0) {
+      logger.error('Some of Safaricom\'s payments could not be read', { count: missed.unread });
+    }
+    if (missed.codes.length > 0) logger.warn('Added payments that were never reported', missed);
+  },
+);
+
+// To take back a payment Safaricom reversed, add `reversed: true` to it in the
+// Firebase console.
+export const paymentChanged = onDocumentUpdated(
+  { document: 'payments/{code}', retry: true },
+  async (event) => {
+    if (event.data.after.data().reversed !== true) return;
+    if (await billing().takeBack(event.params.code)) {
+      logger.warn('Payment taken back', { code: event.params.code });
+    }
+  },
+);
 
 // Runs for a payment and also when a date is corrected in the console.
 export const lockChanged = onDocumentWritten(

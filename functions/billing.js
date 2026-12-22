@@ -41,6 +41,18 @@ export function applyPayment(billing, cents, monthlyCents, now) {
   return { creditCents, paidUntil, locksAt: lockAfter(paidUntil) };
 }
 
+/** Undoes `applyPayment`, taking back whole months the rest can't cover. */
+export function removePayment(billing, cents, monthlyCents) {
+  const left = billing.creditCents - cents;
+  const months = left < 0 ? Math.ceil(-left / monthlyCents) : 0;
+  const paidUntil = addMonths(billing.paidUntil, -months);
+  return {
+    creditCents: left + months * monthlyCents,
+    paidUntil,
+    locksAt: months === 0 ? billing.locksAt : lockAfter(paidUntil),
+  };
+}
+
 const lockAfter = (paidUntil) => new Date(paidUntil.getTime() + GRACE_DAYS * DAY);
 
 /** People type account numbers with spaces and dashes. */
@@ -62,6 +74,20 @@ export function readPayment(body) {
     payer: [body.FirstName, body.MiddleName, body.LastName].filter(Boolean).join(' ').slice(0, 100),
     paidAt: Number.isNaN(paidAt.getTime()) ? null : paidAt,
   };
+}
+
+/** Records payments Safaricom has but never reported. */
+export async function findMissed(daraja, billing, shortCode, now) {
+  // An hour inside the limit of 48.
+  const from = new Date(now.getTime() - 47 * 60 * 60 * 1000);
+  const codes = [];
+  let unread = 0;
+  for (const row of await daraja.paymentsBetween(shortCode, from, now)) {
+    const payment = readPayment(row);
+    if (!payment) unread++;
+    else if (!(await billing.receive(payment)).repeated) codes.push(payment.code);
+  }
+  return { codes, unread };
 }
 
 export class Billing {
@@ -126,7 +152,13 @@ export class Billing {
       const account = number && (await tx.get(this.#account(number))).data();
       const gymId = account ? account.gymId : null;
       if (gymId) this.#credit(tx, await tx.get(this.#gym(gymId)), payment);
-      tx.create(ref, { ...payment, gymId, receivedAt: FieldValue.serverTimestamp() });
+      tx.create(ref, {
+        ...payment,
+        gymId,
+        // The price it was counted at, in case it is taken back later.
+        monthlyCents: gymId ? this.monthlyCents : null,
+        receivedAt: FieldValue.serverTimestamp(),
+      });
       return { repeated: false, gymId };
     });
   }
@@ -142,7 +174,7 @@ export class Billing {
       if (wrong >= TRIES_A_DAY) return 'tooMany';
       const ref = this.#payment(code);
       const payment = (await tx.get(ref)).data();
-      if (!payment || payment.gymId) {
+      if (!payment || payment.gymId || payment.reversed) {
         // Trying a payment this gym already has is not a guess.
         if (payment?.gymId !== gymId) {
           tx.update(gym.ref, { wrongCodes: { day: today, count: wrong + 1 } });
@@ -150,8 +182,34 @@ export class Billing {
         return 'notFound';
       }
       this.#credit(tx, gym, payment);
-      tx.update(ref, { gymId, claimedAt: FieldValue.serverTimestamp() });
+      tx.update(ref, {
+        gymId,
+        monthlyCents: this.monthlyCents,
+        claimedAt: FieldValue.serverTimestamp(),
+      });
       return 'claimed';
+    });
+  }
+
+  /** Takes a reversed payment back from its gym, once. */
+  takeBack(code) {
+    return this.db.runTransaction(async (tx) => {
+      const ref = this.#payment(code);
+      const payment = (await tx.get(ref)).data();
+      if (!payment?.reversed || payment.takenBackAt) return false;
+      if (payment.gymId) {
+        const gym = await tx.get(this.#gym(payment.gymId));
+        const { creditCents, paidUntil, lastPayment } = gym.data();
+        tx.update(gym.ref, {
+          ...removePayment(
+            { creditCents, paidUntil: paidUntil.toDate(), locksAt: gym.data().locksAt.toDate() },
+            payment.cents, payment.monthlyCents,
+          ),
+          lastPayment: lastPayment?.code === code ? null : lastPayment,
+        });
+      }
+      tx.update(ref, { takenBackAt: FieldValue.serverTimestamp() });
+      return true;
     });
   }
 
