@@ -143,7 +143,9 @@ class Account extends ChangeNotifier {
           (doc) {
             // A role that is still being saved opens nothing yet: the security
             // rules only know about it once the server has it.
-            if (_savingRole || doc.metadata.hasPendingWrites) return;
+            if (_savingRole || _deleting || doc.metadata.hasPendingWrites) {
+              return;
+            }
             final data = doc.data();
             if (data != null) {
               final found = Profile(
@@ -164,6 +166,7 @@ class Account extends ChangeNotifier {
             }
           },
           onError: (_) {
+            if (_deleting) return;
             if (_auth.currentUser?.uid == user.uid) _set(AccountStatus.failed);
           },
         );
@@ -269,6 +272,40 @@ class Account extends ChangeNotifier {
       if (e is! TimeoutException) report('Logging out', e, s);
     }
     await _auth.signOut();
+  }
+
+  bool _deleting = false;
+
+  /// Deletes this login and its data, then logs out. An instructor's login takes
+  /// the whole gym with it. `accounts/` in Firebase does the work.
+  Future<void> delete(String password) async {
+    await _explain(() async {
+      final user = _auth.currentUser!;
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: user.email!, password: password),
+      );
+      // The function goes by when the password was last typed.
+      await user.getIdToken(true);
+    });
+    // The profile goes before the login does. Without this the app would ask
+    // the person to choose a role in between.
+    _deleting = true;
+    try {
+      await _functions
+          .httpsCallable(
+            'deleteAccount',
+            options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
+          )
+          .call<void>();
+      await signOut();
+    } on FirebaseFunctionsException catch (e, s) {
+      throw AccountProblem(switch (e.code) {
+        'unavailable' || 'deadline-exceeded' => _offline,
+        _ => _unexpected(e, s, 'Deleting an account'),
+      });
+    } finally {
+      _deleting = false;
+    }
   }
 
   Future<void> becomeInstructor(String gymName) => _explain(() {

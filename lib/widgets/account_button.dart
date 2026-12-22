@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../account.dart';
 import '../app.dart';
 import '../reminders.dart';
+import '../privacy.dart';
+import '../screens/delete_account_screen.dart';
 import '../screens/fee_screen.dart';
 import '../screens/reminders_screen.dart';
 
@@ -43,6 +45,17 @@ class AccountButton extends StatelessWidget {
           ),
           child: const Text('Reminders'),
         ),
+      const PopupMenuItem(
+        onTap: openPrivacyPolicy,
+        child: Text('Privacy policy'),
+      ),
+      PopupMenuItem(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => DeleteAccountScreen(account)),
+        ),
+        child: const Text('Delete account'),
+      ),
       PopupMenuItem(onTap: account.signOut, child: const Text('Log out')),
     ],
   );
