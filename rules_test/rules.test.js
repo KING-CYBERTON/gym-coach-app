@@ -1,0 +1,131 @@
+// Checks firestore.rules: who can open and change what.
+// Needs Java. Run `npm install`, then `npm test`.
+import { readFileSync } from 'node:fs';
+import { after, before, beforeEach, test } from 'node:test';
+import {
+  assertFails as no,
+  assertSucceeds as yes,
+  initializeTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc,
+  where, writeBatch,
+} from 'firebase/firestore';
+
+let env;
+const as = (uid) => env.authenticatedContext(uid).firestore();
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-gym-coach',
+    firestore: { rules: readFileSync('../firestore.rules', 'utf8') },
+  });
+});
+after(() => env.cleanup());
+
+// Coach's gym has Amy, who has a login, and Ben, who has an unused code.
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (c) => {
+    const db = c.firestore();
+    const put = (path, data) => setDoc(doc(db, path), data);
+    await put('users/coach', { gymId: 'coach', clientId: null });
+    await put('users/rival', { gymId: 'rival', clientId: null });
+    await put('users/amy', { gymId: 'coach', clientId: 'c-amy', inviteCode: 'AMYAMYAA' });
+    await put('gyms/coach', { name: 'Gym' });
+    await put('gyms/coach/plans/p1', { id: 'p1' });
+    await put('gyms/coach/exercises/e1', { id: 'e1' });
+    await put('gyms/coach/clients/c-amy', { id: 'c-amy', injuries: 'knee' });
+    await put('gyms/coach/clients/c-ben', { id: 'c-ben', injuries: 'back' });
+    await put('gyms/coach/workouts/w-amy', workout('w-amy', 'c-amy'));
+    await put('gyms/coach/workouts/w-ben', workout('w-ben', 'c-ben'));
+    await put('invites/AMYAMYAA', { gymId: 'coach', clientId: 'c-amy', usedBy: 'amy' });
+    await put('invites/BENBENBB', { gymId: 'coach', clientId: 'c-ben', usedBy: null });
+  });
+});
+
+const workout = (id, clientId) => ({
+  id, clientId, planId: 'p1', startedAt: '2026-12-22T15:00:00.000Z',
+  items: [], current: 0, restUntil: null, finishedAt: null,
+});
+
+const join = (db, uid, code, clientId, gymId = 'coach') => {
+  const b = writeBatch(db);
+  b.update(doc(db, 'invites', code), { usedBy: uid });
+  b.set(doc(db, 'users', uid), { gymId, clientId, inviteCode: code });
+  return b.commit();
+};
+
+test('without a login nothing opens', async () => {
+  const db = env.unauthenticatedContext().firestore();
+  await no(getDoc(doc(db, 'gyms/coach')));
+  await no(getDoc(doc(db, 'gyms/coach/clients/c-amy')));
+  await no(getDoc(doc(db, 'invites/BENBENBB')));
+});
+
+test('an instructor runs their own gym and no other', async () => {
+  await yes(getDocs(collection(as('coach'), 'gyms/coach/clients')));
+  await yes(setDoc(doc(as('coach'), 'gyms/coach/clients/new'), { id: 'new' }));
+  await yes(deleteDoc(doc(as('coach'), 'gyms/coach/workouts/w-ben')));
+  await no(getDocs(collection(as('rival'), 'gyms/coach/clients')));
+  await no(getDocs(collection(as('rival'), 'gyms/coach/plans')));
+  await no(setDoc(doc(as('rival'), 'gyms/coach/plans/p1'), { id: 'p1' }));
+});
+
+test('a client reads their own details and workouts, not other people\'s', async () => {
+  const db = as('amy');
+  await yes(getDoc(doc(db, 'gyms/coach/clients/c-amy')));
+  await yes(getDocs(collection(db, 'gyms/coach/plans')));
+  await yes(getDocs(collection(db, 'gyms/coach/exercises')));
+  const all = collection(db, 'gyms/coach/workouts');
+  await yes(getDocs(query(all, where('clientId', '==', 'c-amy'))));
+  await no(getDocs(all));
+  await no(getDocs(query(all, where('clientId', '==', 'c-ben'))));
+  await no(getDoc(doc(db, 'gyms/coach/clients/c-ben')));
+  await no(getDocs(collection(db, 'gyms/coach/clients')));
+});
+
+test('a client records their own sets and changes nothing else', async () => {
+  const db = as('amy');
+  const mine = doc(db, 'gyms/coach/workouts/w-amy');
+  await yes(updateDoc(mine, { current: 1, items: [{ done: 1 }] }));
+  await yes(setDoc(doc(db, 'gyms/coach/workouts/new'), workout('new', 'c-amy')));
+  await no(updateDoc(mine, { clientId: 'c-ben' }));
+  await no(deleteDoc(mine));
+  await no(updateDoc(doc(db, 'gyms/coach/workouts/w-ben'), { current: 1 }));
+  await no(setDoc(doc(db, 'gyms/coach/workouts/x'), workout('x', 'c-ben')));
+  await no(updateDoc(doc(db, 'gyms/coach/clients/c-amy'), { injuries: '' }));
+  await no(setDoc(doc(db, 'gyms/coach/plans/p1'), { id: 'p1' }));
+});
+
+test('a code opens the account of the client it was made for, once', async () => {
+  await yes(getDoc(doc(as('ben'), 'invites/BENBENBB')));
+  await no(getDocs(collection(as('ben'), 'invites')));
+  await no(join(as('ben'), 'ben', 'BENBENBB', 'c-amy'));
+  await no(join(as('ben'), 'ben', 'BENBENBB', 'c-ben', 'rival'));
+  await yes(join(as('ben'), 'ben', 'BENBENBB', 'c-ben'));
+  await no(join(as('eve'), 'eve', 'BENBENBB', 'c-ben'));
+  await no(join(as('eve'), 'eve', 'AMYAMYAA', 'c-amy'));
+});
+
+test('nobody becomes a client without using up a code', async () => {
+  const db = as('eve');
+  await no(setDoc(doc(db, 'users/eve'), { gymId: 'coach', clientId: 'c-ben', inviteCode: 'BENBENBB' }));
+  await no(setDoc(doc(db, 'users/eve'), { gymId: 'coach', clientId: 'c-ben' }));
+  await no(updateDoc(doc(db, 'invites/BENBENBB'), { usedBy: 'eve' }));
+});
+
+test('a login\'s role can\'t be invented, changed or read by others', async () => {
+  await yes(setDoc(doc(as('new'), 'users/new'), { gymId: 'new', clientId: null }));
+  await no(setDoc(doc(as('eve'), 'users/eve'), { gymId: 'coach', clientId: null }));
+  await no(updateDoc(doc(as('amy'), 'users/amy'), { clientId: 'c-ben' }));
+  await no(getDoc(doc(as('amy'), 'users/coach')));
+});
+
+test('only the gym\'s instructor makes and deletes its codes', async () => {
+  const code = { gymId: 'coach', clientId: 'c-amy', usedBy: null };
+  await yes(setDoc(doc(as('coach'), 'invites/NEWCODEE'), code));
+  await no(setDoc(doc(as('amy'), 'invites/OTHERCOD'), code));
+  await no(deleteDoc(doc(as('rival'), 'invites/BENBENBB')));
+  await yes(deleteDoc(doc(as('coach'), 'invites/BENBENBB')));
+});

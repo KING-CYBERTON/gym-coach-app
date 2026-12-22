@@ -1,0 +1,94 @@
+rules_version = '2';
+
+// Who can open what:
+// - An instructor owns the gym whose id is their own login id.
+// - A client can read their own details and workouts, and the gym's plans and
+//   exercises, and can record their own sets. Nothing else.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function owns(gymId) {
+      return signedIn() && request.auth.uid == gymId;
+    }
+    function isClientOf(gymId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && me().gymId == gymId
+        && me().clientId != null;
+    }
+
+    // A login's role is written once, at sign-up, and can't be changed.
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && (becomesInstructor(uid) || joinsAsClient(uid));
+
+      function becomesInstructor(uid) {
+        return request.resource.data.keys().hasOnly(['gymId', 'clientId'])
+          && request.resource.data.gymId == uid
+          && request.resource.data.clientId == null;
+      }
+      // The same write must use up an unused invite for exactly this client.
+      function joinsAsClient(uid) {
+        let data = request.resource.data;
+        let path = /databases/$(database)/documents/invites/$(data.inviteCode);
+        return data.keys().hasOnly(['gymId', 'clientId', 'inviteCode'])
+          && get(path).data.usedBy == null
+          && getAfter(path).data.usedBy == uid
+          && get(path).data.gymId == data.gymId
+          && get(path).data.clientId == data.clientId;
+      }
+    }
+
+    // Codes can be looked up one at a time but never listed.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if owns(request.resource.data.gymId)
+        && request.resource.data.keys().hasOnly(['gymId', 'clientId', 'usedBy'])
+        && request.resource.data.clientId is string
+        && request.resource.data.usedBy == null
+        && code.size() == 8;
+      allow update: if signedIn()
+        && resource.data.usedBy == null
+        && request.resource.data.usedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy'])
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.inviteCode == code;
+      allow delete: if owns(resource.data.gymId);
+    }
+
+    match /gyms/{gymId} {
+      allow read, create, update: if owns(gymId);
+
+      match /{name}/{id} {
+        allow read, write: if name in ['exercises', 'plans', 'clients', 'workouts']
+          && owns(gymId);
+      }
+
+      match /exercises/{id} {
+        allow read: if isClientOf(gymId);
+      }
+      match /plans/{id} {
+        allow read: if isClientOf(gymId);
+      }
+      match /clients/{id} {
+        allow get: if isClientOf(gymId) && me().clientId == id;
+      }
+      match /workouts/{id} {
+        allow read: if isClientOf(gymId)
+          && resource.data.clientId == me().clientId;
+        allow create: if isClientOf(gymId)
+          && request.resource.data.clientId == me().clientId
+          && request.resource.data.id == id;
+        allow update: if isClientOf(gymId)
+          && resource.data.clientId == me().clientId
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['items', 'current', 'restUntil', 'finishedAt']);
+      }
+    }
+  }
+}

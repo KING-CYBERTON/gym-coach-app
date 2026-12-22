@@ -1,0 +1,398 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/widgets.dart';
+
+import 'models.dart';
+import 'repository.dart';
+import 'sample_data.dart';
+
+/// Holds the data on screen and the rules for changing it.
+class Store extends ChangeNotifier {
+  Store(this._repo, {DateTime Function()? now}) : now = now ?? DateTime.now {
+    _sub = _repo.watch().listen(
+      _onSnapshot,
+      onError: (Object e) {
+        debugPrint('Loading failed: $e');
+        problem = "Can't load the gym's data.";
+        notifyListeners();
+      },
+    );
+  }
+
+  final Repository _repo;
+  final DateTime Function() now;
+
+  final Map<String, Client> _clients = {};
+  final Map<String, Exercise> _exercises = {};
+  final Map<String, Plan> _plans = {};
+  final Map<String, Workout> _workouts = {};
+
+  static final _random = Random();
+  String newId() =>
+      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+      '${_random.nextInt(1 << 30).toRadixString(36)}';
+
+  late final StreamSubscription<Snapshot> _sub;
+  final Set<String> _arrived = {};
+
+  /// True once every collection has arrived for the first time.
+  bool get ready => _arrived.length == collections.length;
+
+  /// Set when the data can't be read or a change was refused.
+  String? problem;
+
+  void _onSnapshot(Snapshot s) {
+    void fill<T>(Map<String, T> into, T Function(Json) parse) => into
+      ..clear()
+      ..addAll({for (final r in s.records) r['id'] as String: parse(r)});
+
+    switch (s.collection) {
+      case 'clients':
+        fill(_clients, Client.fromJson);
+      case 'exercises':
+        fill(_exercises, Exercise.fromJson);
+      case 'plans':
+        fill(_plans, Plan.fromJson);
+      case 'workouts':
+        fill(_workouts, Workout.fromJson);
+    }
+    _arrived.add(s.collection);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+
+  // Changes show on screen at once and are sent in the background. Without a
+  // connection Firestore holds them until there is one, so nothing here waits
+  // for the answer.
+  void _put(String collection, String id, Json record) {
+    notifyListeners();
+    _send(_repo.put(collection, id, record));
+  }
+
+  void _remove(String collection, String id) {
+    notifyListeners();
+    _send(_repo.remove(collection, id));
+  }
+
+  void _send(Future<void> change) => unawaited(
+    change.catchError((Object e) {
+      debugPrint('Saving failed: $e');
+      problem = "A change couldn't be saved.";
+      notifyListeners();
+    }),
+  );
+
+  void clearProblem() {
+    problem = null;
+    notifyListeners();
+  }
+
+  // Reading
+
+  static int _byName(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
+
+  List<Client> get clients =>
+      _clients.values.toList()..sort((a, b) => _byName(a.name, b.name));
+  List<Exercise> get exercises =>
+      _exercises.values.toList()..sort((a, b) => _byName(a.name, b.name));
+  List<Plan> get plans => _plans.values.toList()
+    ..sort((a, b) {
+      final byStage = a.stage.index.compareTo(b.stage.index);
+      return byStage != 0 ? byStage : _byName(a.name, b.name);
+    });
+
+  Client? client(String? id) => _clients[id];
+  Exercise? exercise(String? id) => _exercises[id];
+  Plan? plan(String? id) => _plans[id];
+  Workout? workout(String? id) => _workouts[id];
+
+  /// Today's workouts in the order people checked in, finished ones last.
+  /// Rows don't move while people train, so the instructor can find a client
+  /// by position.
+  List<Workout> get board {
+    final today =
+        _workouts.values
+            .where((w) => dateOnly(w.startedAt) == dateOnly(now()))
+            .toList()
+          ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    return [
+      ...today.where((w) => !w.finished),
+      ...today.where((w) => w.finished),
+    ];
+  }
+
+  Workout? todaysWorkout(String clientId) =>
+      board.where((w) => w.clientId == clientId).firstOrNull;
+
+  Target targetFor(Client c, PlanItem item) =>
+      c.overrides[item.id] ?? item.target;
+
+  /// The plan day this client does next: the one after their last workout, so
+  /// missing a session never skips a day.
+  PlanDay? nextDay(Client c) {
+    final i = _nextDayIndex(c);
+    return i == null ? null : _usableDays(c)[i];
+  }
+
+  List<PlanDay> _usableDays(Client c) => [
+    ...?plan(c.planId)?.days.where((d) => d.items.isNotEmpty),
+  ];
+
+  int? _nextDayIndex(Client c) {
+    final days = _usableDays(c);
+    if (days.isEmpty) return null;
+    Workout? last;
+    for (final w in _workouts.values) {
+      if (w.clientId == c.id &&
+          w.planId == c.planId &&
+          w.setsDone > 0 &&
+          (last == null || w.startedAt.isAfter(last.startedAt))) {
+        last = w;
+      }
+    }
+    return last == null ? 0 : (last.dayIndex + 1) % days.length;
+  }
+
+  /// Set when the client has moved into a stage their plan wasn't written for.
+  String? planMismatch(Client c) {
+    final p = plan(c.planId);
+    if (p == null || p.stage == c.stageOn(now())) return null;
+    return '${c.timeInOn(now())}, but on a plan for '
+        '${p.stage.label.replaceFirst('W', 'w').replaceFirst('M', 'm')}';
+  }
+
+  List<Plan> plansUsing(Exercise e) => plans
+      .where((p) => p.days.any((d) => d.items.any((i) => i.exerciseId == e.id)))
+      .toList();
+
+  List<Client> clientsOn(Plan p) =>
+      clients.where((c) => c.planId == p.id).toList();
+
+  // Changing
+  //
+  // Another phone may have replaced a record since the screen was drawn, so
+  // every change starts from the copy held here, not the one passed in.
+
+  void saveClient(Client c) {
+    _clients[c.id] = c;
+    _put('clients', c.id, c.toJson());
+  }
+
+  void assignPlan(Client client, String? planId) {
+    final c = _clients[client.id] ?? client;
+    if (c.planId != planId) {
+      c.planId = planId;
+      c.overrides.clear();
+    }
+    saveClient(c);
+  }
+
+  void setInviteCode(Client client, String code) {
+    saveClient((_clients[client.id] ?? client)..inviteCode = code);
+  }
+
+  /// Passing null puts the client back on the plan's own numbers.
+  void setOverride(Client client, PlanItem item, Target? target) {
+    final c = _clients[client.id] ?? client;
+    if (target == null || target == item.target) {
+      c.overrides.remove(item.id);
+    } else {
+      c.overrides[item.id] = target;
+    }
+    saveClient(c);
+  }
+
+  void deleteClient(Client c) {
+    final logs = _workouts.values.where((w) => w.clientId == c.id).toList();
+    _clients.remove(c.id);
+    for (final w in logs) {
+      _workouts.remove(w.id);
+    }
+    _remove('clients', c.id);
+    for (final w in logs) {
+      _remove('workouts', w.id);
+    }
+  }
+
+  void saveExercise(Exercise e) {
+    _exercises[e.id] = e;
+    _put('exercises', e.id, e.toJson());
+  }
+
+  void deleteExercise(Exercise e) {
+    _exercises.remove(e.id);
+    _remove('exercises', e.id);
+  }
+
+  void savePlan(Plan p) {
+    _plans[p.id] = p;
+    _put('plans', p.id, p.toJson());
+  }
+
+  void updatePlan(String id, void Function(Plan plan) change) {
+    final p = _plans[id];
+    if (p == null) return;
+    change(p);
+    savePlan(p);
+  }
+
+  void deletePlan(Plan p) {
+    _plans.remove(p.id);
+    _remove('plans', p.id);
+  }
+
+  /// Four example plans and their exercises, for a gym that has none.
+  void addStarterPlans() {
+    final data = sampleData(now());
+    for (final e in data['exercises']!) {
+      saveExercise(Exercise.fromJson(e));
+    }
+    for (final p in data['plans']!) {
+      savePlan(Plan.fromJson(p));
+    }
+  }
+
+  // The session
+
+  void _saveWorkout(Workout w) {
+    _workouts[w.id] = w;
+    _put('workouts', w.id, w.toJson());
+  }
+
+  /// Puts the client on the board with today's exercises. Does nothing when
+  /// they are already there or have no plan.
+  void checkIn(Client c) {
+    final day = nextDay(c);
+    if (day == null || todaysWorkout(c.id) != null) return;
+    final today = now();
+    // One id per client per day, so the instructor and the client tapping at
+    // the same moment can't make two workouts.
+    final id =
+        '${today.year}-${today.month.toString().padLeft(2, '0')}-'
+        '${today.day.toString().padLeft(2, '0')}-${c.id}';
+    _saveWorkout(
+      Workout(
+        id: id,
+        clientId: c.id,
+        planId: c.planId!,
+        dayIndex: _nextDayIndex(c)!,
+        dayName: day.name,
+        startedAt: today,
+        items: [
+          for (final i in day.items)
+            WorkoutItem(
+              id: i.id,
+              exerciseId: i.exerciseId,
+              name: exercise(i.exerciseId)?.name ?? 'Exercise',
+              timed: exercise(i.exerciseId)?.timed ?? false,
+              target: targetFor(c, i),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void removeFromBoard(Workout w) {
+    _workouts.remove(w.id);
+    _remove('workouts', w.id);
+  }
+
+  WorkoutItem? _itemIn(Workout w, WorkoutItem item) =>
+      w.items.where((i) => i.id == item.id).firstOrNull;
+
+  void setDone(Workout workout) {
+    final w = _workouts[workout.id];
+    if (w == null || w.finished || w.currentItem.complete) return;
+    final item = w.currentItem;
+    item.done++;
+    w.restUntil = null;
+    if (w.items.every((i) => i.complete)) {
+      w.finishedAt = now();
+    } else {
+      if (item.target.rest > 0) {
+        w.restUntil = now().add(Duration(seconds: item.target.rest));
+      }
+      if (item.complete) _moveToNextOpen(w);
+    }
+    _saveWorkout(w);
+  }
+
+  void _moveToNextOpen(Workout w) {
+    for (var step = 1; step <= w.items.length; step++) {
+      final i = (w.current + step) % w.items.length;
+      if (!w.items[i].complete) {
+        w.current = i;
+        return;
+      }
+    }
+  }
+
+  /// Takes back the last set of one exercise and returns to it.
+  void undoSet(Workout workout, WorkoutItem target) {
+    final w = _workouts[workout.id];
+    final item = w == null ? null : _itemIn(w, target);
+    if (w == null || item == null || item.done == 0) return;
+    item.done--;
+    w.current = w.items.indexOf(item);
+    w.restUntil = null;
+    w.finishedAt = null;
+    _saveWorkout(w);
+  }
+
+  /// Jumps to another exercise, for when the equipment is taken.
+  void switchTo(Workout workout, WorkoutItem target) {
+    final w = _workouts[workout.id];
+    final item = w == null ? null : _itemIn(w, target);
+    if (w == null || item == null || item.complete || w.finished) return;
+    w.current = w.items.indexOf(item);
+    w.restUntil = null;
+    _saveWorkout(w);
+  }
+
+  void endRest(Workout workout) {
+    final w = _workouts[workout.id];
+    if (w == null) return;
+    w.restUntil = null;
+    _saveWorkout(w);
+  }
+
+  /// Changes one exercise for today only.
+  void changeToday(Workout workout, WorkoutItem changed, Target target) {
+    final w = _workouts[workout.id];
+    final item = w == null ? null : _itemIn(w, changed);
+    if (w == null || item == null) return;
+    // Sets already done can't be taken away by lowering the target.
+    item.target = target.copyWith(sets: max(target.sets, max(1, item.done)));
+    if (w.items.every((i) => i.complete)) {
+      w.finishedAt ??= now();
+      w.restUntil = null;
+    } else {
+      w.finishedAt = null;
+      if (w.currentItem.complete) _moveToNextOpen(w);
+    }
+    _saveWorkout(w);
+  }
+
+  void finish(Workout workout) {
+    final w = _workouts[workout.id];
+    if (w == null) return;
+    w.finishedAt = now();
+    w.restUntil = null;
+    _saveWorkout(w);
+  }
+}
+
+class StoreScope extends InheritedNotifier<Store> {
+  const StoreScope({super.key, required Store store, required super.child})
+    : super(notifier: store);
+
+  static Store of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<StoreScope>()!.notifier!;
+}
