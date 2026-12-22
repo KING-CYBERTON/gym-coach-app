@@ -16,6 +16,8 @@ const NAIROBI = 3 * 60 * 60 * 1000;
 /** Days after the due date before the app locks. */
 export const GRACE_DAYS = 3;
 const TRIES_A_DAY = 5;
+/** How many payments the app can list. */
+const RECENT = 12;
 
 /** The same time next month in Nairobi, or the last day of a shorter month. */
 export function addMonths(date, months) {
@@ -116,6 +118,7 @@ export class Billing {
         locksAt: lockAfter(paidUntil),
         creditCents: 0,
         lastPayment: null,
+        recentPayments: [],
       });
     });
   }
@@ -199,13 +202,14 @@ export class Billing {
       if (!payment?.reversed || payment.takenBackAt) return false;
       if (payment.gymId) {
         const gym = await tx.get(this.#gym(payment.gymId));
-        const { creditCents, paidUntil, lastPayment } = gym.data();
+        const { creditCents, paidUntil, lastPayment, recentPayments = [] } = gym.data();
         tx.update(gym.ref, {
           ...removePayment(
             { creditCents, paidUntil: paidUntil.toDate(), locksAt: gym.data().locksAt.toDate() },
             payment.cents, payment.monthlyCents,
           ),
           lastPayment: lastPayment?.code === code ? null : lastPayment,
+          recentPayments: recentPayments.filter((p) => p.code !== code),
         });
       }
       tx.update(ref, { takenBackAt: FieldValue.serverTimestamp() });
@@ -214,18 +218,25 @@ export class Billing {
   }
 
   #credit(tx, gym, payment) {
-    const { creditCents, paidUntil, locksAt } = gym.data();
+    const { creditCents, paidUntil, locksAt, recentPayments = [] } = gym.data();
     const after = applyPayment(
       { creditCents, paidUntil: paidUntil.toDate(), locksAt: locksAt.toDate() },
       payment.cents, this.monthlyCents, this.now(),
     );
+    // A new payment carries a Date, a claimed one the Timestamp it was saved as.
+    const paidAt = payment.paidAt ?? this.now();
+    const lastPayment = {
+      code: payment.code,
+      cents: payment.cents,
+      at: paidAt instanceof Timestamp ? paidAt : Timestamp.fromDate(paidAt),
+    };
     tx.update(gym.ref, {
       ...after,
-      lastPayment: {
-        code: payment.code,
-        cents: payment.cents,
-        at: payment.paidAt ?? Timestamp.fromDate(this.now()),
-      },
+      lastPayment,
+      // Newest first. A claimed payment can be older than ones already listed.
+      recentPayments: [lastPayment, ...recentPayments]
+        .sort((a, b) => b.at.toMillis() - a.at.toMillis())
+        .slice(0, RECENT),
     });
   }
 }

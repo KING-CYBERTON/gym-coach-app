@@ -16,6 +16,7 @@ class Store extends ChangeNotifier {
     this._repo, {
     DateTime Function()? now,
     this.videos,
+    this.onRefusedLate,
     VideoQueue Function(Videos, void Function(String, String))? queue,
   }) : now = now ?? DateTime.now {
     if (videos case final v?) {
@@ -38,6 +39,10 @@ class Store extends ChangeNotifier {
 
   /// Null in the trial, where there is nowhere to keep them.
   final Videos? videos;
+
+  /// Called when a change is refused after this was closed.
+  final VoidCallback? onRefusedLate;
+  bool _closed = false;
 
   /// New clips on their way to [videos].
   VideoQueue? waitingVideos;
@@ -86,6 +91,7 @@ class Store extends ChangeNotifier {
 
   @override
   void dispose() {
+    _closed = true;
     _sub.cancel();
     waitingVideos?.dispose();
     super.dispose();
@@ -106,6 +112,7 @@ class Store extends ChangeNotifier {
 
   void _send(Future<void> change) => unawaited(
     change.catchError((Object e, StackTrace s) {
+      if (_closed) return onRefusedLate?.call();
       report('Saving', e, s);
       problem = "A change couldn't be saved.";
       notifyListeners();

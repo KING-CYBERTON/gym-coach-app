@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_coach/exercise_library.dart';
 import 'package:gym_coach/models.dart';
+import 'package:gym_coach/widgets/figures.dart';
 import 'package:gym_coach/repository.dart';
 import 'package:gym_coach/sample_data.dart';
 import 'package:gym_coach/store.dart';
@@ -181,11 +185,51 @@ void main() {
     expect(formatNumber(12000), '12,000');
   });
 
-  test('an animation is suggested from the exercise name', () {
-    expect(Move.guess('Bulgarian split squat'), Move.squat);
-    expect(Move.guess('Seated cable row'), Move.row);
-    expect(Move.guess('Skipping rope'), isNull);
-    expect(store.exercises.where((e) => e.move == null), isEmpty);
+  test('a change refused after closing is passed on', () async {
+    var refused = 0;
+    final answer = Completer<void>();
+    final closing = Store(
+      _RefusingRepository(sampleData(now), answer.future),
+      now: () => now,
+      onRefusedLate: () => refused++,
+    );
+    await pumpEventQueue();
+    closing.saveClient(closing.clients.first);
+    closing.dispose();
+    answer.completeError('locked');
+    await pumpEventQueue();
+    expect(refused, 1);
+  });
+
+  group('exercise library', () {
+    List<String> search(String typed) => [
+      for (final e in library)
+        if (e.matches(typed)) e.name,
+    ];
+
+    test('has no name twice, and uses every animation', () {
+      expect({for (final e in library) e.name}, hasLength(library.length));
+      expect({for (final e in library) e.move}, Move.values.toSet());
+      expect(figures.keys.toSet(), Move.values.toSet());
+    });
+
+    test('is searched the way people type', () {
+      for (final typed in ['pushup', 'push up', 'Push-ups', 'press up']) {
+        expect(search(typed), contains('Push-up'), reason: typed);
+      }
+      expect(search('rdl'), ['Romanian deadlift']);
+      expect(search('dumbbell chest'), contains('Dumbbell bench press'));
+      expect(search('zzz'), isEmpty);
+      expect(search(''), hasLength(library.length));
+    });
+
+    test('gives its animation to exercises saved without one', () {
+      Move? saved(String name) =>
+          Exercise.fromJson(Exercise(id: 'x', name: name).toJson()).move;
+      expect(saved('burpees'), Move.burpee);
+      expect(saved('Tyre flip'), isNull);
+      expect(store.exercises.where((e) => e.move == null), isEmpty);
+    });
   });
 
   group('exercise videos unlock', () {
@@ -252,4 +296,13 @@ void main() {
       expect(monthAfter(DateTime(2026, 12, 31)), DateTime(2027, 1, 31));
     });
   });
+}
+
+/// Answers every change with [answer].
+class _RefusingRepository extends MemoryRepository {
+  _RefusingRepository(super.data, this.answer);
+  final Future<void> answer;
+
+  @override
+  Future<void> put(String collection, String id, Json record) => answer;
 }

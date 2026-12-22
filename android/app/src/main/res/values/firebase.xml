@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets an alert arrive while the app is closed, before any Dart code runs.
+     The same values as in lib/firebase_options.dart, which must match. They
+     identify the project and are not secret. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:659639572924:android:18a2b1b5529f450536b3b9</string>
+    <string name="gcm_defaultSenderId" translatable="false">659639572924</string>
+    <string name="google_api_key" translatable="false">AIzaSyD2X-_TAntl1XGOfsJUjlEje6umdODv_wk</string>
+    <string name="google_storage_bucket" translatable="false">gym-coach-dd1c5.firebasestorage.app</string>
+    <string name="project_id" translatable="false">gym-coach-dd1c5</string>
+</resources>

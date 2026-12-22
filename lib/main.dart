@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -31,6 +32,8 @@ Future<Account?> _connect() async {
   await Firebase.initializeApp(options: options);
   final auth = FirebaseAuth.instance;
   final db = FirebaseFirestore.instance;
+  // The region the functions run in. See `functions/index.js`.
+  final functions = FirebaseFunctions.instanceFor(region: 'africa-south1');
   // On by default on phones. In a browser it has to be asked for.
   db.settings = const Settings(persistenceEnabled: true);
   // After this the app keeps the video and tries again by itself.
@@ -39,6 +42,7 @@ Future<Account?> _connect() async {
     await auth.useAuthEmulator(_emulator, 9099);
     db.useFirestoreEmulator(_emulator, 8080);
     await FirebaseStorage.instance.useStorageEmulator(_emulator, 9199);
+    functions.useFunctionsEmulator(_emulator, 5001);
   }
-  return Account(auth, db);
+  return Account(auth, db, functions);
 }
