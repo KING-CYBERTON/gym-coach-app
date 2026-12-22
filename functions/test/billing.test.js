@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import {
   addMonths, applyPayment, Billing, findMissed, readPayment, removePayment,
 } from '../billing.js';
@@ -328,4 +328,40 @@ test('taking back a part payment only takes a month when it has to', () => {
   assert.deepEqual(removePayment(due, 100000, 150000), {
     creditCents: 110000, paidUntil: daysOn('2027-02-10'), locksAt: daysOn('2027-02-13'),
   });
+});
+
+test('the last 12 payments are listed, newest first', async () => {
+  await call('openBilling', coach);
+  const { account, recentPayments } = await gym();
+  assert.deepEqual(recentPayments, []);
+  const code = (n) => `TLM00000${String(n).padStart(2, '0')}`;
+  const pay = (n, fields) => send({
+    BillRefNumber: account, TransID: code(n), TransAmount: '100',
+    TransTime: `202612${String(n).padStart(2, '0')}180000`, ...fields,
+  });
+  await pay(3);
+  await pay(1);
+  // Claimed after a later payment, but listed by when it was paid.
+  await pay(2, { BillRefNumber: 'typo' });
+  assert.equal(await call('claimPayment', coach, { code: code(2) }), 'OK');
+  const listed = async () => (await gym()).recentPayments.map((p) => p.code);
+  assert.deepEqual(await listed(), [3, 2, 1].map(code));
+  const [first] = (await gym()).recentPayments;
+  assert.equal(first.cents, 10000);
+  assert.equal(first.at.toDate().toISOString(), '2026-12-03T15:00:00.000Z');
+
+  for (let n = 4; n <= 13; n++) await pay(n);
+  assert.deepEqual(await listed(), [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map(code));
+
+  await db.doc(`payments/${code(5)}`).update({ reversed: true });
+  await new Billing(db, { monthlyCents: 150000, freeDays: 30 }).takeBack(code(5));
+  assert.deepEqual(await listed(), [13, 12, 11, 10, 9, 8, 7, 6, 4, 3, 2].map(code));
+});
+
+test('a gym opened before payments were listed can still pay', async () => {
+  await call('openBilling', coach);
+  const { account } = await gym();
+  await db.doc(`billing/${coach.uid}`).update({ recentPayments: FieldValue.delete() });
+  await send({ BillRefNumber: account });
+  assert.deepEqual((await gym()).recentPayments, [(await gym()).lastPayment]);
 });
