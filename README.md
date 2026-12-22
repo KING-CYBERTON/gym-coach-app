@@ -105,6 +105,23 @@ Looking up missed payments may first need Safaricom to allow the Pull
 Transactions API for your Paybill. Safaricom accepts the live
 address once: changing it later means deleting it first on the Daraja portal.
 
+## Alerts when a plan changes
+
+`alerts/` sends a message to a client's phone when their instructor changes
+their workouts, at most once every 30 minutes. It is separate from the monthly
+fee, so it can be switched on first. Reminders on workout days need none of
+this: the phone keeps them itself.
+
+With the Blaze plan active, in `alerts`:
+
+```
+npm ci
+npx firebase login
+npm run deploy
+```
+
+This also publishes `firestore.rules`.
+
 ## How the code is arranged
 
 | File | What it holds |
@@ -116,5 +133,6 @@ address once: changing it later means deleting it first on the Daraja portal.
 | `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
 | `firestore.rules` | Who can open and change what |
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
+| `alerts/` | The message to a client when their plan changes |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

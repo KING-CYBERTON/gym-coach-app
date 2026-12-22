@@ -1,10 +1,18 @@
 {
   "firestore": { "rules": "firestore.rules" },
   "storage": { "rules": "storage.rules" },
-  "functions": {
-    "source": "functions",
-    "ignore": ["node_modules", "test", "connect.js", ".secret.local", "*.log"]
-  },
+  "functions": [
+    {
+      "codebase": "payments",
+      "source": "functions",
+      "ignore": ["node_modules", "test", "connect.js", ".secret.local", "*.log"]
+    },
+    {
+      "codebase": "alerts",
+      "source": "alerts",
+      "ignore": ["node_modules", "test", "*.log"]
+    }
+  ],
   "emulators": {
     "auth": { "port": 9099 },
     "firestore": { "port": 8080 },

@@ -60,6 +60,14 @@ service cloud.firestore {
           && get(path).data.gymId == data.gymId
           && get(path).data.clientId == data.clientId;
       }
+
+      // Where to send this login's alerts. Only `alerts/` reads them.
+      match /phones/{phone} {
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     // Codes can be looked up one at a time but never listed.

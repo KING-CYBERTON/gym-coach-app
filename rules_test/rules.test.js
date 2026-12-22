@@ -8,7 +8,7 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc,
+  collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc,
   where, writeBatch,
 } from 'firebase/firestore';
 import {
@@ -268,4 +268,14 @@ test('an instructor sees their own fee and cannot change it', async () => {
   await no(deleteDoc(doc(as('coach'), 'billing/coach')));
   await no(getDoc(doc(as('coach'), 'payments/TLM0000001')));
   await no(setDoc(doc(as('coach'), 'accounts/123456'), { gymId: 'coach' }));
+});
+
+test('people add and remove only their own phones, and nobody reads them', async () => {
+  const at = serverTimestamp();
+  await yes(setDoc(doc(as('amy'), 'users/amy/phones/a'), { at }));
+  await no(setDoc(doc(as('amy'), 'users/amy/phones/b'), { at, note: 'x' }));
+  await no(setDoc(doc(as('amy'), 'users/coach/phones/a'), { at }));
+  await no(getDoc(doc(as('coach'), 'users/amy/phones/a')));
+  await no(deleteDoc(doc(as('coach'), 'users/amy/phones/a')));
+  await yes(deleteDoc(doc(as('amy'), 'users/amy/phones/a')));
 });
