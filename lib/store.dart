@@ -6,10 +6,12 @@ import 'package:flutter/widgets.dart';
 import 'models.dart';
 import 'repository.dart';
 import 'sample_data.dart';
+import 'videos.dart';
 
 /// Holds the data on screen and the rules for changing it.
 class Store extends ChangeNotifier {
-  Store(this._repo, {DateTime Function()? now}) : now = now ?? DateTime.now {
+  Store(this._repo, {DateTime Function()? now, this.videos})
+    : now = now ?? DateTime.now {
     _sub = _repo.watch().listen(
       _onSnapshot,
       onError: (Object e) {
@@ -22,6 +24,9 @@ class Store extends ChangeNotifier {
 
   final Repository _repo;
   final DateTime Function() now;
+
+  /// Null in the trial, where there is nowhere to keep them.
+  final Videos? videos;
 
   final Map<String, Client> _clients = {};
   final Map<String, Exercise> _exercises = {};
@@ -188,7 +193,21 @@ class Store extends ChangeNotifier {
 
   void saveClient(Client c) {
     _clients[c.id] = c;
+    c.unlocked.addAll(_exercisesIn(plan(c.planId)));
     _put('clients', c.id, c.toJson());
+  }
+
+  static Set<String> _exercisesIn(Plan? p) => {
+    for (final d in p?.days ?? const <PlanDay>[])
+      for (final i in d.items) i.exerciseId,
+  };
+
+  /// Opens a changed plan's exercise videos to the clients who are on it.
+  void _unlockFor(Plan p) {
+    final exercises = _exercisesIn(p);
+    for (final c in clientsOn(p)) {
+      if (!c.unlocked.containsAll(exercises)) saveClient(c);
+    }
   }
 
   void assignPlan(Client client, String? planId) {
@@ -246,16 +265,27 @@ class Store extends ChangeNotifier {
   void saveExercise(Exercise e) {
     _exercises[e.id] = e;
     _put('exercises', e.id, e.toJson());
+    // Clients who got their plan before videos existed have nothing unlocked.
+    if (e.videoPath.isNotEmpty) plansUsing(e).forEach(_unlockFor);
   }
 
   void deleteExercise(Exercise e) {
     _exercises.remove(e.id);
     _remove('exercises', e.id);
+    if (e.videoPath.isNotEmpty) removeVideo(e.videoPath);
   }
+
+  /// A file left behind only costs a little space, so this fails quietly.
+  void removeVideo(String path) => unawaited(
+    videos?.remove(path).catchError((Object e) {
+      debugPrint('Removing a video failed: $e');
+    }),
+  );
 
   void savePlan(Plan p) {
     _plans[p.id] = p;
     _put('plans', p.id, p.toJson());
+    _unlockFor(p);
   }
 
   void updatePlan(String id, void Function(Plan plan) change) {

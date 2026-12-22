@@ -9,6 +9,7 @@ import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
 import 'food_screen.dart';
+import 'video_screen.dart';
 
 /// The client's side of the app: today's workout, and today's food.
 class ClientShell extends StatefulWidget {
@@ -205,10 +206,10 @@ class _Training extends StatelessWidget {
             style: const TextStyle(fontSize: 16, color: inkSoft),
           ),
         ],
-        if (exercise != null && exercise.videoUrl.isNotEmpty)
+        if (exercise != null && exercise.hasVideo)
           Center(
             child: TextButton.icon(
-              onPressed: () => _openVideo(context, exercise.videoUrl),
+              onPressed: () => _openVideo(context, exercise),
               icon: const Icon(Icons.play_circle_outline),
               label: const Text('Watch how'),
             ),
@@ -313,7 +314,17 @@ class _Training extends StatelessWidget {
     }
   }
 
-  Future<void> _openVideo(BuildContext context, String url) async {
+  Future<void> _openVideo(BuildContext context, Exercise e) async {
+    if (e.videoPath.isNotEmpty && StoreScope.of(context).videos != null) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => VideoScreen(title: e.name, path: e.videoPath),
+        ),
+      );
+      return;
+    }
+    final url = e.videoUrl;
     var opened = false;
     try {
       opened = await launchUrl(

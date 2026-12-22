@@ -46,7 +46,9 @@ class Client {
     this.planId,
     this.inviteCode,
     Map<String, Target>? overrides,
-  }) : overrides = overrides ?? {};
+    Set<String>? unlocked,
+  }) : overrides = overrides ?? {},
+       unlocked = unlocked ?? {};
 
   final String id;
   String name;
@@ -60,6 +62,10 @@ class Client {
 
   /// Changes made for this client only, keyed by [PlanItem.id].
   final Map<String, Target> overrides;
+
+  /// Exercises from every plan this client has been on. `storage.rules` opens
+  /// only these exercises' videos to them, so earlier stages stay open.
+  final Set<String> unlocked;
 
   Stage stageOn(DateTime day) {
     final months = _fullMonthsBetween(startDate, day);
@@ -85,6 +91,7 @@ class Client {
     'planId': planId,
     'inviteCode': inviteCode,
     'overrides': {for (final e in overrides.entries) e.key: e.value.toJson()},
+    'unlocked': [...unlocked],
   };
 
   factory Client.fromJson(Map<String, dynamic> j) => Client(
@@ -99,6 +106,7 @@ class Client {
       for (final e in (j['overrides'] as Map).entries)
         e.key as String: Target.fromJson(Map<String, dynamic>.from(e.value)),
     },
+    unlocked: {...?(j['unlocked'] as List?)?.cast<String>()},
   );
 }
 
@@ -134,6 +142,7 @@ class Exercise {
     required this.name,
     this.note = '',
     this.videoUrl = '',
+    this.videoPath = '',
     this.timed = false,
     this.move,
   });
@@ -141,7 +150,15 @@ class Exercise {
   final String id;
   String name;
   String note;
+
+  /// A link to a video somewhere else, such as YouTube.
   String videoUrl;
+
+  /// Where the instructor's own clip is stored. Not a link: opening it goes
+  /// through the security rules.
+  String videoPath;
+
+  bool get hasVideo => videoUrl.isNotEmpty || videoPath.isNotEmpty;
 
   /// Held for seconds instead of counted in reps, like a plank.
   bool timed;
@@ -155,6 +172,7 @@ class Exercise {
     'move': move?.name,
     'note': note,
     'videoUrl': videoUrl,
+    'videoPath': videoPath,
     'timed': timed,
   };
 
@@ -163,6 +181,7 @@ class Exercise {
     name: j['name'],
     note: j['note'],
     videoUrl: j['videoUrl'],
+    videoPath: j['videoPath'] ?? '',
     timed: j['timed'],
     // Exercises saved before there were animations have no choice stored.
     move: j.containsKey('move')

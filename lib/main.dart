@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/widgets.dart';
 
 import 'account.dart';
@@ -32,6 +33,7 @@ Future<Account?> _connect() async {
   if (_emulator.isNotEmpty) {
     await auth.useAuthEmulator(_emulator, 9099);
     db.useFirestoreEmulator(_emulator, 8080);
+    await FirebaseStorage.instance.useStorageEmulator(_emulator, 9199);
   }
   return Account(auth, db);
 }

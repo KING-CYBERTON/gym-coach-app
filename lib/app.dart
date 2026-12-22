@@ -1,3 +1,4 @@
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
@@ -11,6 +12,7 @@ import 'screens/sign_in_screen.dart';
 import 'screens/trial_screen.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'videos.dart';
 import 'widgets/common.dart';
 
 class AccountScope extends InheritedNotifier<Account> {
@@ -168,6 +170,10 @@ class _SessionState extends State<_Session> {
       widget.account.db,
       gymId: widget.profile.gymId,
       clientId: widget.profile.clientId,
+    ),
+    videos: FirebaseVideos(
+      FirebaseStorage.instance,
+      gymId: widget.profile.gymId,
     ),
   );
 

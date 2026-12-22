@@ -1,10 +1,13 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../videos.dart';
 import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
+import 'video_screen.dart';
 
 class ExercisesScreen extends StatelessWidget {
   const ExercisesScreen({super.key});
@@ -38,7 +41,7 @@ class ExercisesScreen extends StatelessWidget {
                       leading: MoveFigure(e.move),
                       title: Text(e.name),
                       subtitle: e.note.isEmpty ? null : Text(e.note),
-                      trailing: e.videoUrl.isEmpty
+                      trailing: !e.hasVideo
                           ? null
                           : const Icon(
                               Icons.play_circle_outline,
@@ -89,6 +92,14 @@ class _ExerciseFormState extends State<ExerciseForm> {
   late final _name = TextEditingController(text: widget.exercise?.name);
   late final _note = TextEditingController(text: widget.exercise?.note);
   late final _video = TextEditingController(text: widget.exercise?.videoUrl);
+  late String _videoPath = widget.exercise?.videoPath ?? '';
+
+  // The id is needed before saving, because the video is stored under it.
+  late final String _id = widget.exercise?.id ?? StoreScope.of(context).newId();
+
+  /// How much of a new video has been sent, from 0 to 1. Null when none is.
+  double? _sending;
+
   late bool _timed = widget.exercise?.timed ?? false;
   late Move? _move = widget.exercise?.move;
 
@@ -153,11 +164,18 @@ class _ExerciseFormState extends State<ExerciseForm> {
               ),
             ),
             const SizedBox(height: 14),
+            if (store.videos != null) ...[
+              _videoCard(store),
+              const SizedBox(height: 14),
+            ],
             TextFormField(
               controller: _video,
               keyboardType: TextInputType.url,
               autocorrect: false,
-              decoration: const InputDecoration(labelText: 'Video link'),
+              decoration: const InputDecoration(
+                labelText: 'Or a video link',
+                hintText: 'youtube.com/…',
+              ),
               validator: (v) => normaliseLink(v!) == null
                   ? 'Enter a web link, such as youtube.com/…'
                   : null,
@@ -191,18 +209,25 @@ class _ExerciseFormState extends State<ExerciseForm> {
             ),
             const SizedBox(height: 20),
             FilledButton(
-              onPressed: () {
-                if (!_form.currentState!.validate()) return;
-                final e = old ?? Exercise(id: store.newId(), name: '');
-                e
-                  ..name = _name.text.trim()
-                  ..note = _note.text.trim()
-                  ..videoUrl = normaliseLink(_video.text)!
-                  ..timed = _timed
-                  ..move = _move;
-                store.saveExercise(e);
-                Navigator.pop(context, e);
-              },
+              onPressed: _sending != null
+                  ? null
+                  : () {
+                      if (!_form.currentState!.validate()) return;
+                      final e = old ?? Exercise(id: _id, name: '');
+                      final before = e.videoPath;
+                      e
+                        ..name = _name.text.trim()
+                        ..note = _note.text.trim()
+                        ..videoUrl = normaliseLink(_video.text)!
+                        ..videoPath = _videoPath
+                        ..timed = _timed
+                        ..move = _move;
+                      store.saveExercise(e);
+                      if (before.isNotEmpty && before != _videoPath) {
+                        store.removeVideo(before);
+                      }
+                      Navigator.pop(context, e);
+                    },
               child: Text(old == null ? 'Add exercise' : 'Save'),
             ),
             if (old != null)
@@ -214,6 +239,100 @@ class _ExerciseFormState extends State<ExerciseForm> {
         ),
       ),
     );
+  }
+
+  Widget _videoCard(Store store) {
+    if (_sending case final sent?) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.upload),
+          title: const Text('Sending the video'),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(value: sent),
+          ),
+        ),
+      );
+    }
+    if (_videoPath.isEmpty) {
+      return Card(
+        child: Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: const Text('Record a video'),
+              subtitle: const Text(
+                'About 30 seconds: how to do it, and the muscles it works',
+              ),
+              onTap: () => _addVideo(store, ImageSource.camera),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.video_library_outlined),
+              title: const Text('Choose a video from this phone'),
+              onTap: () => _addVideo(store, ImageSource.gallery),
+            ),
+          ],
+        ),
+      );
+    }
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.play_circle_outline),
+        title: const Text('Watch the video'),
+        subtitle: const Text(
+          'Clients see it once their plan has this exercise',
+        ),
+        trailing: IconButton(
+          tooltip: 'Remove the video',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () => setState(() => _videoPath = ''),
+        ),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => VideoScreen(title: _name.text, path: _videoPath),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _addVideo(Store store, ImageSource source) async {
+    try {
+      final file = await ImagePicker().pickVideo(
+        source: source,
+        maxDuration: maxVideoLength,
+      );
+      if (file == null || !mounted) return;
+      setState(() => _sending = 0);
+      // The limit above applies to the camera only.
+      final problem = await videoProblem(file);
+      if (!mounted) return;
+      if (problem != null) {
+        showNote(context, problem);
+        return;
+      }
+      final path = await store.videos!.upload(
+        _id,
+        store.newId(),
+        file,
+        onProgress: (done) {
+          if (mounted) setState(() => _sending = done);
+        },
+      );
+      if (mounted) setState(() => _videoPath = path);
+    } catch (e) {
+      debugPrint('Adding a video failed: $e');
+      if (mounted) {
+        showNote(
+          context,
+          "The video wasn't added. Check your connection and try again.",
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = null);
+    }
   }
 
   Future<void> _delete(BuildContext context, Store store, Exercise e) async {

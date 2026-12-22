@@ -42,6 +42,15 @@ jobs:
             -keystore ~/.android/debug.keystore -storepass android \
             -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      # Fetching everything each time gets refused now and then for asking too
+      # often.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('pubspec.lock', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
       # One file per phone type, which keeps each download small.
       - run: flutter build apk --release --target-platform android-arm64,android-arm --split-per-abi --build-number ${{ github.run_number }}
       - uses: actions/upload-artifact@v7
