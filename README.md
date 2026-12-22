@@ -47,6 +47,13 @@ To work without touching real data, run
 `firebase emulators:start --only auth,firestore` and
 `flutter run --dart-define=EMULATOR=localhost`.
 
+## Google Play
+
+Each build also makes an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
+Releases page. To sign the newest one from main, run `bash play/sign.sh` in
+Google Cloud Shell as the owner of the Firebase project. The upload key and its
+password live only in that project's Secret Manager, as `play-upload-key`.
+
 ## How the code is arranged
 
 | File | What it holds |
