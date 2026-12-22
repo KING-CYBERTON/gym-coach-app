@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Puts the payment functions and the billing website live. Run it in Google
+# Cloud Shell or any terminal with Node 22 or newer:
+#
+#   bash functions/setup.sh sandbox       test money, with Safaricom's test keys
+#   bash functions/setup.sh production    real money, with your live keys
+#
+# Safe to run again. The keys are typed into Firebase's own hidden prompt.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+where="${1:-}"
+if [[ "$where" != sandbox && "$where" != production ]]; then
+  echo "Use: bash functions/setup.sh sandbox|production" >&2
+  exit 1
+fi
+project=gym-coach-dd1c5
+env_file=".env.$project"
+fb() { npx firebase "$@" --project "$project"; }
+
+ask() { # question, pattern
+  local answer
+  while true; do
+    read -rp "$1: " answer
+    if [[ "$answer" =~ ^$2$ ]]; then
+      echo "$answer"
+      return
+    fi
+    echo "That doesn't look right. Try again." >&2
+  done
+}
+
+npm ci --no-audit --no-fund
+npx firebase login --no-localhost
+
+price=$(ask "Monthly price in shillings, for example 1500" '[1-9][0-9]{0,5}')
+paybill=$(ask "Paybill (Safaricom's test one is 174379)" '[0-9]{5,7}')
+phone=$(ask "Safaricom number on that account, like 254712345678" '254[17][0-9]{8}')
+cat > "$env_file" <<EOF
+MONTHLY_KES=$price
+FREE_DAYS=30
+MPESA_SHORT_CODE=$paybill
+MPESA_WHERE=$where
+EOF
+
+for name in MPESA_CONSUMER_KEY MPESA_CONSUMER_SECRET MPESA_PASSKEY; do
+  echo "Paste $name for $where. It stays hidden."
+  fb functions:secrets:set "$name"
+done
+
+# Kept between runs, because Safaricom accepts the live address only once. Never
+# shared between test and real money, so a test payment can't count as real.
+if [[ "$(fb functions:secrets:access PAYMENT_URL_TOKEN 2>/dev/null || true)" != "$where-"* ]]; then
+  token="$where-$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")"
+  printf '%s' "$token" | fb functions:secrets:set PAYMENT_URL_TOKEN --data-file=-
+fi
+
+npm run deploy
+
+if ! node connect.js "$where" "$paybill" "$phone"; then
+  echo "Safaricom didn't accept every registration. The Pay with M-Pesa button still"
+  echo "works. Payments made straight to the Paybill may not be seen until this is fixed."
+fi
+echo "Done: https://$project.web.app"

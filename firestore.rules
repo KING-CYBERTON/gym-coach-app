@@ -38,6 +38,11 @@ service cloud.firestore {
       allow get: if owns(gymId);
     }
 
+    // The billing website watches a PIN prompt it asked for.
+    match /prompts/{id} {
+      allow get: if signedIn() && resource.data.gymId == request.auth.uid;
+    }
+
     // A login's role is written once, at sign-up, and can't be changed. The
     // payment functions add `gymLocksAt`, so the app knows when it is locked.
     match /users/{uid} {

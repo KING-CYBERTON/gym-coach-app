@@ -1,0 +1,81 @@
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/Barlow-Regular.woff2); font-display: swap; }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/Barlow-SemiBold.woff2); font-display: swap; }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; src: url(fonts/BarlowCondensed-Bold.woff2); font-display: swap; }
+
+/* The app's colours, from lib/theme.dart. */
+:root {
+  --ink: #17191c;
+  --soft: #565c64;
+  --line: #d9dce0;
+  --edge: #8a9099;
+  --ground: #f1f2f4;
+  --warn: #a33b00;
+  --paid: #14713c;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 1rem/1.45 Barlow, system-ui, sans-serif;
+}
+
+header, main { max-width: 34rem; margin: 0 auto; padding: 0 1rem; }
+header { display: flex; align-items: center; justify-content: space-between; min-height: 4rem; }
+main { padding-bottom: 3rem; }
+.brand, h1, h2, .total dd { font-family: 'Barlow Condensed', Barlow, sans-serif; font-weight: 700; }
+.brand { margin: 0; font-size: 1.5rem; }
+h1 { margin: .25rem 0 .5rem; font-size: 2rem; line-height: 1.05; }
+h2 { margin: 0 0 .75rem; font-size: 1.5rem; line-height: 1.1; }
+p { margin: 0 0 .75rem; }
+
+.status { margin: .5rem 0 1.5rem; }
+.status p { margin: 0; color: var(--soft); }
+.status .date { display: block; font-size: 3.25rem; line-height: 1; }
+.status.late #due-label, .status.late .date, .status.late #due-note { color: var(--warn); }
+
+.card { background: #fff; border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
+
+dl { margin: 0; }
+dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .5rem 0; }
+dl div + div { border-top: 1px solid var(--line); }
+dt { color: var(--soft); }
+dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.total dt { color: var(--ink); font-weight: 600; }
+.total dd { font-size: 1.75rem; line-height: 1; }
+
+form { display: grid; gap: .5rem; margin-top: 1rem; }
+label { font-weight: 600; }
+input {
+  width: 100%; min-height: 3.125rem; padding: 0 .875rem;
+  border: 1px solid var(--edge); border-radius: 10px; background: #fff;
+  font: inherit; color: inherit;
+}
+#code { text-transform: uppercase; }
+button {
+  min-height: 3.125rem; padding: 0 1.25rem; border: 1px solid var(--ink); border-radius: 10px;
+  background: var(--ink); color: #fff; font: 600 1rem Barlow, system-ui, sans-serif; cursor: pointer;
+}
+form button { margin-top: .5rem; }
+button.second { background: #fff; color: var(--ink); }
+button.quiet { background: none; border-color: transparent; color: var(--ink); text-decoration: underline; padding: 0 .5rem; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #1c64d1; outline-offset: 2px; }
+
+.note { margin: .25rem 0 0; min-height: 1.45em; font-weight: 600; }
+.note.bad { color: var(--warn); }
+.note.good { color: var(--paid); }
+
+details { border-top: 1px solid var(--line); margin-top: 1rem; }
+details + details { margin-top: 0; }
+summary { padding: .875rem 0; font-weight: 600; cursor: pointer; }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { color: var(--soft); font-weight: 400; text-align: left; }
+th, td { padding: .5rem .5rem .5rem 0; }
+td { border-top: 1px solid var(--line); }
+.number { text-align: right; padding-right: 0; }

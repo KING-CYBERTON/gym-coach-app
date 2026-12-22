@@ -50,8 +50,14 @@ To work without touching real data, run
 
 ## The monthly fee, by M-Pesa
 
-A gym pays the monthly fee to the Paybill from the M-Pesa menu, outside the
-app. Each gym has its own six-digit account number.
+A gym pays outside the app, because Google Play doesn't let the app sell its own
+use. There are two ways:
+
+- **The billing website**, <https://gym-coach-dd1c5.web.app>. The instructor
+  logs in with their app login and taps Pay with M-Pesa, and the PIN prompt
+  comes to their phone. The code is in `billing-site/`.
+- **The Paybill**, from the M-Pesa menu, with the gym's own six-digit account
+  number.
 
 1. Safaricom reports the payment to the `paymentIn` function.
 2. The function matches the account number and adds a month to that gym.
@@ -76,34 +82,29 @@ app. Each gym has its own six-digit account number.
 
 ### Switching it on
 
-In `functions`, with the Blaze plan active:
+With the Blaze plan active, run this in Google Cloud Shell from a copy of
+`main`:
 
 ```
-npm ci
-npx firebase login
-npx firebase functions:secrets:set MPESA_CONSUMER_KEY --project gym-coach-dd1c5
-npx firebase functions:secrets:set MPESA_CONSUMER_SECRET --project gym-coach-dd1c5
-npx firebase functions:secrets:set PAYMENT_URL_TOKEN --project gym-coach-dd1c5
-npm run deploy
-npm run connect -- sandbox <test Paybill from the Daraja portal> <2547XXXXXXXX>
+bash functions/setup.sh sandbox
 ```
 
-The first two come from the app you create on the
-[Daraja portal](https://developer.safaricom.co.ke). For `PAYMENT_URL_TOKEN`,
-paste the output of
-`node -e "console.log(crypto.randomBytes(32).toString('hex'))"`. The first
-deploy asks for the monthly price and saves it in
-`functions/.env.gym-coach-dd1c5`. Put the Paybill in that file too, as
-`MPESA_SHORT_CODE`, or missed payments aren't looked for. To change the price, edit that file and
-deploy again. Then publish `firestore.rules` and `storage.rules`.
+It asks for the monthly price, the Paybill, a phone number and the three keys
+(consumer key, consumer secret and passkey) from the app you create on the
+[Daraja portal](https://developer.safaricom.co.ke). It then puts the functions,
+the billing website and both sets of security rules live. For test payments the
+Paybill is 174379.
 
-**Going live:** set all three secrets again, with the live Daraja keys and a new
-`PAYMENT_URL_TOKEN`, so test payments can't count as real ones. In `.env.gym-coach-dd1c5`, set
-`MPESA_WHERE=production` and your own `MPESA_SHORT_CODE`. Deploy, then run
-`npm run connect -- production <your Paybill> <Safaricom line on the account>`.
-Looking up missed payments may first need Safaricom to allow the Pull
-Transactions API for your Paybill. Safaricom accepts the live
-address once: changing it later means deleting it first on the Daraja portal.
+A gym's free days start when its instructor first opens the app or the website
+after this, so don't leave test money on for longer than that.
+
+**Going live:** run `bash functions/setup.sh production` with your own Paybill
+and live keys. Safaricom accepts the live address once: changing it later means
+deleting it first on the Daraja portal. Looking up missed payments may first
+need Safaricom to allow the Pull Transactions API for your Paybill.
+
+**Changing the price:** run the same command again, or edit
+`functions/.env.gym-coach-dd1c5` and run `npm run deploy` in `functions`.
 
 ## Alerts when a plan changes
 
@@ -134,5 +135,6 @@ This also publishes `firestore.rules`.
 | `firestore.rules` | Who can open and change what |
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
 | `alerts/` | The message to a client when their plan changes |
+| `billing-site/` | The website where an instructor pays the monthly fee |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

@@ -5,9 +5,11 @@
 // - `users/{login}.gymLocksAt` is a copy of that date for each of the gym's
 //   logins, for `storage.rules` and the clients' app.
 // - `accounts/{number}` says which gym an account number belongs to.
+// - `prompts/{id}` is one PIN prompt sent from the billing website, and how it
+//   ended. The website watches it.
 // - `payments/{M-Pesa code}` is every payment, once. `gymId` is null until the
 //   payment is matched to a gym.
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -16,6 +18,9 @@ const NAIROBI = 3 * 60 * 60 * 1000;
 /** Days after the due date before the app locks. */
 export const GRACE_DAYS = 3;
 const TRIES_A_DAY = 5;
+/** Limits on PIN prompts, because they can be sent to any phone. */
+const PROMPTS_A_DAY = 10;
+const PROMPT_GAP = 60 * 1000;
 /** How many payments the app can list. */
 const RECENT = 12;
 
@@ -55,10 +60,45 @@ export function removePayment(billing, cents, monthlyCents) {
   };
 }
 
+const nairobiDay = (date) => new Date(date.getTime() + NAIROBI).toISOString().slice(0, 10);
+
 const lockAfter = (paidUntil) => new Date(paidUntil.getTime() + GRACE_DAYS * DAY);
 
 /** People type account numbers with spaces and dashes. */
 export const cleanAccount = (typed) => String(typed ?? '').replace(/\D/g, '');
+
+/** A Safaricom number as 2547XXXXXXXX or 2541XXXXXXXX, or null. */
+export function cleanPhone(typed) {
+  const digits = String(typed ?? '').replace(/\D/g, '');
+  const m = /^(?:254|0)?([17]\d{8})$/.exec(digits);
+  return m && `254${m[1]}`;
+}
+
+/** What to ask for so that, with the credit, it makes a month. */
+export const shillingsDue = (monthlyCents, creditCents) =>
+  Math.max(1, Math.ceil((monthlyCents - creditCents) / 100));
+
+const PROMPT_PROBLEMS = {
+  1: 'lowBalance', 1032: 'cancelled', 1037: 'noAnswer', 1019: 'noAnswer', 2001: 'wrongPin',
+};
+
+/** How a PIN prompt ended, or null if this isn't a result. */
+export function readPromptResult(body) {
+  const result = body?.Body?.stkCallback;
+  if (result?.ResultCode === undefined) return null;
+  if (Number(result.ResultCode) !== 0) {
+    return { paid: false, reason: PROMPT_PROBLEMS[result.ResultCode] ?? 'failed' };
+  }
+  const item = Object.fromEntries(
+    (result.CallbackMetadata?.Item ?? []).map((i) => [i.Name, i.Value]),
+  );
+  const payment = readPayment({
+    TransID: item.MpesaReceiptNumber,
+    TransAmount: item.Amount,
+    TransTime: item.TransactionDate,
+  });
+  return payment && { paid: true, payment };
+}
 
 /** Safaricom's confirmation, or null if it isn't one. */
 export function readPayment(body) {
@@ -100,6 +140,7 @@ export class Billing {
 
   #gym(id) { return this.db.collection('billing').doc(id); }
   #account(number) { return this.db.collection('accounts').doc(number); }
+  #prompt(id) { return this.db.collection('prompts').doc(id); }
   #payment(code) { return this.db.collection('payments').doc(code); }
 
   /** Gives a gym its account number and free days, the first time only. */
@@ -166,12 +207,57 @@ export class Billing {
     });
   }
 
+  /** Notes that a PIN prompt is about to be sent, unless there were too many. */
+  startPrompt(gymId) {
+    return this.db.runTransaction(async (tx) => {
+      const gym = await tx.get(this.#gym(gymId));
+      if (!gym.exists) return { refused: 'noBilling' };
+      const now = this.now();
+      const today = nairobiDay(now);
+      const { account, creditCents, prompts } = gym.data();
+      const sent = prompts?.day === today ? prompts.count : 0;
+      if (sent >= PROMPTS_A_DAY) return { refused: 'tooMany' };
+      if (prompts && now - prompts.at.toDate() < PROMPT_GAP) return { refused: 'tooSoon' };
+      const id = randomBytes(12).toString('hex');
+      const shillings = shillingsDue(this.monthlyCents, creditCents);
+      tx.create(this.#prompt(id), {
+        gymId, cents: shillings * 100, status: 'waiting', reason: null, createdAt: now,
+      });
+      tx.update(gym.ref, { prompts: { day: today, count: sent + 1, at: now } });
+      return { id, shillings, account };
+    });
+  }
+
+  /** The prompt never reached Safaricom, or was refused, declined or ignored. */
+  promptFailed(id, reason) {
+    return this.db.runTransaction(async (tx) => {
+      const prompt = await tx.get(this.#prompt(id));
+      if (prompt.data()?.status === 'waiting') {
+        tx.update(prompt.ref, { status: 'failed', reason });
+      }
+    });
+  }
+
+  /**
+   * Records a payment made with a PIN prompt. Safaricom may also report it as an
+   * ordinary Paybill payment with the same code, which `receive` counts once.
+   */
+  async promptPaid(id, payment) {
+    const prompt = await this.#prompt(id).get();
+    if (!prompt.exists) return null;
+    const { gymId } = prompt.data();
+    const { account } = (await this.#gym(gymId).get()).data();
+    const result = await this.receive({ ...payment, typedAccount: account });
+    await prompt.ref.update({ status: 'paid', reason: null, code: payment.code });
+    return result;
+  }
+
   /** Uses a payment that matched no gym. Wrong codes are limited per day. */
   claim(gymId, code) {
     return this.db.runTransaction(async (tx) => {
       const gym = await tx.get(this.#gym(gymId));
       if (!gym.exists) return 'noBilling';
-      const today = new Date(this.now().getTime() + NAIROBI).toISOString().slice(0, 10);
+      const today = nairobiDay(this.now());
       const { wrongCodes } = gym.data();
       const wrong = wrongCodes?.day === today ? wrongCodes.count : 0;
       if (wrong >= TRIES_A_DAY) return 'tooMany';

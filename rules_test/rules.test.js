@@ -279,3 +279,12 @@ test('people add and remove only their own phones, and nobody reads them', async
   await no(deleteDoc(doc(as('coach'), 'users/amy/phones/a')));
   await yes(deleteDoc(doc(as('amy'), 'users/amy/phones/a')));
 });
+
+test('only the instructor who asked for a PIN prompt can watch it', async () => {
+  await env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), 'prompts/x'), { gymId: 'coach', status: 'waiting' }));
+  await yes(getDoc(doc(as('coach'), 'prompts/x')));
+  await no(getDoc(doc(as('rival'), 'prompts/x')));
+  await no(getDoc(doc(as('amy'), 'prompts/x')));
+  await no(updateDoc(doc(as('coach'), 'prompts/x'), { status: 'paid' }));
+});

@@ -5,7 +5,7 @@
     {
       "codebase": "payments",
       "source": "functions",
-      "ignore": ["node_modules", "test", "connect.js", ".secret.local", "*.log"]
+      "ignore": ["node_modules", "test", "connect.js", "setup.sh", ".secret.local", "*.log"]
     },
     {
       "codebase": "alerts",
@@ -13,6 +13,22 @@
       "ignore": ["node_modules", "test", "*.log"]
     }
   ],
+  "hosting": {
+    "public": "billing-site",
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' https://www.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+          },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "no-referrer" }
+        ]
+      }
+    ]
+  },
   "emulators": {
     "auth": { "port": 9099 },
     "firestore": { "port": 8080 },

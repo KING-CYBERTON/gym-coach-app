@@ -2,7 +2,9 @@
 //
 // - `paymentIn` is the web address Safaricom calls when money reaches the
 //   Paybill or Till.
-// - `openBilling` gives a gym its account number and free days.
+// - `openBilling` gives a gym its account number and free days, and returns the
+//   price.
+// - `startPayment` sends the M-Pesa PIN prompt for the billing website.
 // - `claimPayment` lets an instructor use a payment that arrived without a
 //   right account number, by its M-Pesa code.
 // - `findMissedPayments` asks Safaricom for payments it never reported.
@@ -16,9 +18,9 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { logger, setGlobalOptions } from 'firebase-functions';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/firestore';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/https';
-import { defineInt, defineSecret, defineString } from 'firebase-functions/params';
+import { defineInt, defineSecret, defineString, projectID } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/scheduler';
-import { Billing, findMissed, readPayment } from './billing.js';
+import { Billing, cleanPhone, findMissed, readPayment, readPromptResult } from './billing.js';
 import { Daraja } from './daraja.js';
 import { todaysWorkoutName } from './workout.js';
 
@@ -41,6 +43,12 @@ const mpesaWhere = defineString('MPESA_WHERE', {
 });
 const mpesaKey = defineSecret('MPESA_CONSUMER_KEY');
 const mpesaSecret = defineSecret('MPESA_CONSUMER_SECRET');
+const mpesaPasskey = defineSecret('MPESA_PASSKEY');
+const daraja = () => new Daraja({
+  where: mpesaWhere.value(),
+  key: mpesaKey.value().trim(),
+  secret: mpesaSecret.value().trim(),
+});
 // Safaricom doesn't sign its calls. This hard-to-guess part of the address is
 // what shows that a call comes from them.
 const urlToken = defineSecret('PAYMENT_URL_TOKEN');
@@ -57,7 +65,7 @@ const sameToken = (given) =>
   timingSafeEqual(digest(given), digest(urlToken.value().trim()));
 
 export const paymentIn = onRequest({ secrets: [urlToken] }, async (req, res) => {
-  const [token = '', step] = req.path.split('/').filter(Boolean);
+  const [token = '', step, id] = req.path.split('/').filter(Boolean);
   if (req.method !== 'POST' || !sameToken(token)) {
     res.status(404).end();
     return;
@@ -69,6 +77,28 @@ export const paymentIn = onRequest({ secrets: [urlToken] }, async (req, res) => 
     res.json(known
       ? { ResultCode: '0', ResultDesc: 'Accepted' }
       : { ResultCode: 'C2B00012', ResultDesc: 'Rejected' });
+    return;
+  }
+
+  // How a PIN prompt from the billing website ended.
+  if (step === 'prompt' && /^[0-9a-f]{24}$/.test(id ?? '')) {
+    const result = readPromptResult(req.body);
+    if (!result) {
+      logger.error('A prompt result could not be read', { id });
+      res.status(400).end();
+      return;
+    }
+    if (!result.paid) {
+      await billing().promptFailed(id, result.reason);
+    } else {
+      const { code } = result.payment;
+      if (await billing().promptPaid(id, result.payment)) {
+        logger.info('Prompt paid', { id, code });
+      } else {
+        logger.error('A payment came for a prompt that was never sent', { id, code });
+      }
+    }
+    res.json({ ResultCode: 0, ResultDesc: 'Success' });
     return;
   }
 
@@ -106,8 +136,50 @@ async function instructor(request) {
 
 export const openBilling = onCall(async (request) => {
   await billing().open(await instructor(request));
-  return {};
+  return {
+    monthlyCents: monthlyKes.value() * 100,
+    paybill: shortCode.value() || null,
+  };
 });
+
+export const startPayment = onCall(
+  { secrets: [mpesaKey, mpesaSecret, mpesaPasskey, urlToken] },
+  async (request) => {
+    const gymId = await instructor(request);
+    const phone = cleanPhone(request.data?.phone);
+    if (!phone) {
+      throw new HttpsError('invalid-argument', 'Enter a Safaricom number, like 0712 345 678.');
+    }
+    if (!shortCode.value()) {
+      throw new HttpsError('failed-precondition', 'M-Pesa payments are not switched on yet.');
+    }
+    const prompt = await billing().startPrompt(gymId);
+    switch (prompt.refused) {
+      case 'tooSoon':
+        throw new HttpsError('resource-exhausted', 'Wait a minute before asking for another prompt.');
+      case 'tooMany':
+        throw new HttpsError('resource-exhausted', 'Too many prompts today. Pay by Paybill instead.');
+      case 'noBilling':
+        throw new HttpsError('failed-precondition', 'This gym has no account number yet.');
+    }
+    const token = urlToken.value().trim();
+    try {
+      await daraja().askForPin({
+        shortCode: shortCode.value(),
+        passkey: mpesaPasskey.value().trim(),
+        phone,
+        shillings: prompt.shillings,
+        account: prompt.account,
+        address: `https://africa-south1-${projectID.value()}.cloudfunctions.net/paymentIn/${token}/prompt/${prompt.id}`,
+      });
+    } catch (e) {
+      logger.error('A prompt could not be sent', { id: prompt.id, problem: e.message });
+      await billing().promptFailed(prompt.id, 'notSent');
+      throw new HttpsError('unavailable', "M-Pesa didn't accept the request. Try again in a minute.");
+    }
+    return { id: prompt.id };
+  },
+);
 
 export const claimPayment = onCall(async (request) => {
   const gymId = await instructor(request);
@@ -141,12 +213,7 @@ export const findMissedPayments = onSchedule(
       logger.info('No Paybill or Till yet');
       return;
     }
-    const daraja = new Daraja({
-      where: mpesaWhere.value(),
-      key: mpesaKey.value().trim(),
-      secret: mpesaSecret.value().trim(),
-    });
-    const missed = await findMissed(daraja, billing(), shortCode.value(), new Date());
+    const missed = await findMissed(daraja(), billing(), shortCode.value(), new Date());
     if (missed.unread > 0) {
       logger.error('Some of Safaricom\'s payments could not be read', { count: missed.unread });
     }
