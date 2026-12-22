@@ -77,6 +77,21 @@ class EmptyNote extends StatelessWidget {
   );
 }
 
+/// In place of a page whose subject has gone, perhaps from another phone.
+class DeletedScreen extends StatelessWidget {
+  const DeletedScreen(this.title, {super.key});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: PageBody(
+      children: [EmptyNote(title: title, body: 'Go back to see the others.')],
+    ),
+  );
+}
+
 class NoteLine extends StatelessWidget {
   const NoteLine(this.text, {super.key, required this.icon});
 

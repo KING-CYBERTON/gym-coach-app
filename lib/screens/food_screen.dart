@@ -31,7 +31,7 @@ class FoodPlanScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final client = store.client(clientId);
-    if (client == null) return const Scaffold();
+    if (client == null) return const DeletedScreen('This client was deleted');
     final food = store.foodPlan(clientId) ?? FoodPlan(id: clientId);
     final others = store.clients
         .where(

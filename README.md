@@ -47,6 +47,22 @@ To work without touching real data, run
 `firebase emulators:start --only auth,firestore` and
 `flutter run --dart-define=EMULATOR=localhost`.
 
+## Deleting an account
+
+`accounts/` deletes a login and its data, from the app's account menu or from
+`billing-site/delete.html`. An instructor's login takes the whole gym with it.
+The privacy policy is `billing-site/privacy.html`; change it whenever the app
+keeps something new. With the Blaze plan active, in `accounts`:
+
+```
+npm ci
+npx firebase login
+npm run deploy
+```
+
+Google Play lets the app link to those two pages only while they don't lead to
+a payment, so they must not link to a billing page.
+
 ## Google Play
 
 Each build also makes an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
@@ -64,5 +80,7 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `lib/repository.dart` | Where data is saved, with the on-device trial |
 | `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
 | `firestore.rules` | Who can open and change what |
+| `accounts/` | Deleting a login and its data |
+| `billing-site/` | The website: privacy policy, and deleting an account |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

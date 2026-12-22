@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../account.dart';
 import '../app.dart';
+import '../privacy.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -151,6 +152,10 @@ class _SignInScreenState extends State<SignInScreen> {
               TextButton(
                 onPressed: widget.onTry,
                 child: const Text('Try it first with made-up clients'),
+              ),
+              const TextButton(
+                onPressed: openPrivacyPolicy,
+                child: Text('Privacy policy'),
               ),
             ],
           ),
