@@ -2,8 +2,8 @@
 # Puts the payment functions and the billing website live. Run it in Google
 # Cloud Shell or any terminal with Node 22 or newer:
 #
-#   bash functions/setup.sh sandbox       test money, with Safaricom's test keys
-#   bash functions/setup.sh production    real money, with your live keys
+#   bash functions/setup.sh sandbox       test money, from the development branch
+#   bash functions/setup.sh production    real money, from the main branch
 #
 # Safe to run again. The keys are typed into Firebase's own hidden prompt.
 set -euo pipefail
@@ -12,6 +12,12 @@ cd "$(dirname "$0")"
 where="${1:-}"
 if [[ "$where" != sandbox && "$where" != production ]]; then
   echo "Use: bash functions/setup.sh sandbox|production" >&2
+  exit 1
+fi
+# Real money only ever runs what has been approved into main.
+branch=$(git rev-parse --abbrev-ref HEAD)
+if [[ "$where" == production && "$branch" != main ]]; then
+  echo "This copy is on '$branch'. Real payments are set up from main." >&2
   exit 1
 fi
 project=gym-coach-dd1c5

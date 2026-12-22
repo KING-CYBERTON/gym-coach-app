@@ -3,28 +3,76 @@ import 'package:material_ui/material_ui.dart';
 import '../account.dart';
 import '../app.dart';
 import '../models.dart';
+import '../store.dart';
 import '../theme.dart';
 import '../widgets/account_button.dart';
 import '../widgets/common.dart';
 import 'clients_screen.dart';
 
 // Google Play doesn't let an app sell its own use any other way than through
-// Google, so these screens show what has been paid but not where to pay or how
-// much.
+// Google, or link to where it is sold. Naming the website is allowed. So these
+// screens show what has been paid, but no price, Paybill, button or address:
+// https://support.google.com/googleplay/android-developer/answer/10281818
 
-/// The gym's monthly fee, for the instructor.
-class FeeScreen extends StatelessWidget {
-  const FeeScreen({super.key});
+/// What the gym has paid and how it has used the app, for the instructor to
+/// open at any time.
+class BillingScreen extends StatelessWidget {
+  const BillingScreen({super.key});
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Monthly fee')),
+    appBar: AppBar(title: const Text('Billing')),
     body: PageBody(
       bottom: 32,
       children: [
-        if (AccountScope.maybeOf(context)?.fee case final fee?) FeeDetails(fee),
+        if (AccountScope.maybeOf(context)?.fee case final fee?)
+          FeeDetails(fee)
+        else
+          const Text(
+            "Your gym's monthly fee hasn't started yet.",
+            style: TextStyle(fontSize: 16, color: inkSoft),
+          ),
+        const SectionTitle('Your last 30 days'),
+        const GymUse(),
       ],
     ),
+  );
+}
+
+class GymUse extends StatelessWidget {
+  const GymUse({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final use = store.lastMonth;
+    return Card(
+      child: Column(
+        children: [
+          _Row('Workouts done', formatNumber(use.sessions)),
+          const Divider(),
+          _Row(
+            'Clients who trained',
+            '${use.clients} of ${store.clients.length}',
+          ),
+          const Divider(),
+          _Row('Sets marked', formatNumber(use.sets)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    title: Text(label),
+    trailing: Text(value, style: numerals(24)),
   );
 }
 
@@ -96,7 +144,7 @@ class FeeWarning extends StatelessWidget {
       child: InkWell(
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute<void>(builder: (_) => const FeeScreen()),
+          MaterialPageRoute<void>(builder: (_) => const BillingScreen()),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -133,7 +181,12 @@ class FeeDetails extends StatelessWidget {
           child: Column(
             children: [
               ListTile(
-                title: Text(late ? 'Was due' : 'Active until'),
+                title: const Text('Status'),
+                subtitle: Text(late ? 'Late' : 'Active'),
+              ),
+              const Divider(),
+              ListTile(
+                title: Text(late ? 'Was due' : 'Next due date'),
                 subtitle: Text(formatDate(fee.paidUntil.toLocal())),
               ),
               const Divider(),
@@ -143,16 +196,6 @@ class FeeDetails extends StatelessWidget {
                   fee.account,
                   style: numerals(30).copyWith(letterSpacing: 2),
                 ),
-              ),
-              const Divider(),
-              ListTile(
-                title: const Text('Last payment'),
-                subtitle: Text(switch (fee.lastPayment) {
-                  final p? =>
-                    '${_kes(p.cents)} on ${formatDate(p.at.toLocal())}, '
-                        'code ${p.code}',
-                  null => 'None yet',
-                }),
               ),
               if (fee.creditCents > 0) ...[
                 const Divider(),
@@ -166,6 +209,30 @@ class FeeDetails extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        const Text(
+          'Manage your subscription on the Gym Coach website.',
+          style: TextStyle(fontSize: 16, color: inkSoft),
+        ),
+        const SectionTitle('Past payments'),
+        if (fee.payments.isEmpty)
+          const Text('None yet', style: TextStyle(fontSize: 16, color: inkSoft))
+        else
+          Card(
+            child: Column(
+              children: [
+                for (final (i, p) in fee.payments.indexed) ...[
+                  if (i > 0) const Divider(),
+                  ListTile(
+                    title: Text(_kes(p.cents)),
+                    subtitle: Text(
+                      '${formatDate(p.at.toLocal())}, code ${p.code}',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         const SectionTitle('Paid with a wrong account number?'),
         const _ClaimPayment(),
       ],

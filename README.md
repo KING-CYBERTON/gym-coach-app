@@ -48,6 +48,7 @@ To work without touching real data, run
 `firebase emulators:start --only auth,firestore` and
 `flutter run --dart-define=EMULATOR=localhost`.
 
+<<<<<<< HEAD
 ## The monthly fee, by M-Pesa
 
 A gym pays outside the app, because Google Play doesn't let the app sell its own
@@ -82,11 +83,12 @@ use. There are two ways:
 
 ### Switching it on
 
-With the Blaze plan active, run this in Google Cloud Shell from a copy of
-`main`:
+Test payments run from the `development` branch and real ones from `main`. With
+the Blaze plan active, run this in Google Cloud Shell:
 
 ```
-bash functions/setup.sh sandbox
+git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coach-test
+bash gym-coach-test/functions/setup.sh sandbox
 ```
 
 It asks for the monthly price, the Paybill, a phone number and the three keys
@@ -98,13 +100,25 @@ Paybill is 174379.
 A gym's free days start when its instructor first opens the app or the website
 after this, so don't leave test money on for longer than that.
 
-**Going live:** run `bash functions/setup.sh production` with your own Paybill
-and live keys. Safaricom accepts the live address once: changing it later means
+There is one Firebase project, so test payments also count on the gyms people
+really use. Before going live, check the dates under `billing` in the Firebase
+console.
+
+**Going live:** in a copy of `main`, run `bash functions/setup.sh production`
+with your own Paybill and live keys. Safaricom accepts the live address once: changing it later means
 deleting it first on the Daraja portal. Looking up missed payments may first
 need Safaricom to allow the Pull Transactions API for your Paybill.
 
 **Changing the price:** run the same command again, or edit
 `functions/.env.gym-coach-dd1c5` and run `npm run deploy` in `functions`.
+=======
+## Google Play
+
+Each build also makes an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
+Releases page. To sign the newest one from main, run `bash play/sign.sh` in
+Google Cloud Shell as the owner of the Firebase project. The upload key and its
+password live only in that project's Secret Manager, as `play-upload-key`.
+>>>>>>> origin/main
 
 ## How the code is arranged
 

@@ -25,13 +25,13 @@ class AccountButton extends StatelessWidget {
     icon: const Icon(Icons.account_circle_outlined, size: 28),
     itemBuilder: (_) => [
       PopupMenuItem(enabled: false, child: Text(account.email)),
-      if (account.fee != null && !account.locked)
+      if ((account.profile?.isInstructor ?? false) && !account.locked)
         PopupMenuItem(
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(builder: (_) => const FeeScreen()),
+            MaterialPageRoute<void>(builder: (_) => const BillingScreen()),
           ),
-          child: const Text('Monthly fee'),
+          child: const Text('Billing'),
         ),
       if (RemindersScope.maybeOf(context) case final reminders?)
         PopupMenuItem(

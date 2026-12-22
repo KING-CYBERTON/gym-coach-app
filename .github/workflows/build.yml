@@ -60,6 +60,14 @@ jobs:
         with:
           name: gym-coach-android
           path: build/app/outputs/flutter-apk/app-*-release.apk
+      # For Google Play. Unsigned: `play/sign.sh` signs it.
+      - run: flutter build appbundle --release --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN
+        env:
+          PLAY_BUNDLE: "true"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gym-coach-play
+          path: build/app/outputs/bundle/release/app-release.aab
 
   # Puts the app on the Releases page, where a phone can download it directly.
   # Only this job may write to the repository.
@@ -78,13 +86,18 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: gym-coach-android
+      - uses: actions/download-artifact@v7
+        with:
+          name: gym-coach-play
       - run: |
+          mv app-release.aab gym-coach-play-unsigned.aab
           mv app-arm64-v8a-release.apk gym-coach.apk
           mv app-armeabi-v7a-release.apk gym-coach-older-phones.apk
           gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --prerelease \
             --title "Test version ($TAG)" \
             --notes "Android test version. Most phones need gym-coach.apk."
-          gh release upload "$TAG" gym-coach.apk gym-coach-older-phones.apk --clobber
+          gh release upload "$TAG" gym-coach.apk gym-coach-older-phones.apk \
+            gym-coach-play-unsigned.aab --clobber
 
   rules:
     runs-on: ubuntu-latest
