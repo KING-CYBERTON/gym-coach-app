@@ -1,25 +1,41 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import '../models.dart';
+import '../screen_guard.dart';
 import '../store.dart';
 import '../videos.dart';
 import '../widgets/common.dart';
 
 /// Plays an exercise's video, over and over until it is closed.
 class VideoScreen extends StatefulWidget {
-  const VideoScreen({super.key, required this.title, required this.path});
+  const VideoScreen({
+    super.key,
+    required this.title,
+    required this.path,
+    this.client,
+  });
 
   final String title;
   final String path;
+
+  /// The client who is watching, or null for the instructor.
+  final Client? client;
 
   @override
   State<VideoScreen> createState() => _VideoScreenState();
 }
 
 class _VideoScreenState extends State<VideoScreen> {
-  VideoPlayerController? _player;
+  LocalVideo? _video;
   late Future<void> _loading;
   bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    blockScreenCapture(true);
+  }
 
   @override
   void didChangeDependencies() {
@@ -30,28 +46,27 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   Future<void> _load(Videos videos) async {
-    final player = VideoPlayerController.networkUrl(
-      await videos.open(widget.path),
-    );
-    if (!mounted) return player.dispose();
-    _player = player;
-    await player.initialize();
+    final video = await videos.open(widget.path);
+    if (!mounted) return video.dispose();
+    _video = video;
+    await video.player.initialize();
     if (!mounted) return;
-    await player.setLooping(true);
+    await video.player.setLooping(true);
     // Browsers may refuse to start sound by themselves. The play button is
     // there for that.
-    await player.play().catchError((_) {});
+    await video.player.play().catchError((_) {});
   }
 
   @override
   void dispose() {
-    _player?.dispose();
+    _video?.dispose();
+    blockScreenCapture(false);
     super.dispose();
   }
 
   void _retry() {
-    final old = _player;
-    _player = null;
+    final old = _video;
+    _video = null;
     setState(() => _loading = _load(StoreScope.of(context).videos!));
     old?.dispose();
   }
@@ -70,9 +85,12 @@ class _VideoScreenState extends State<VideoScreen> {
               );
             }
             if (result.error is VideoLocked) {
-              return const EmptyNote(
-                title: 'Not unlocked yet',
-                body: 'This video opens when your plan includes the exercise.',
+              final paid = widget.client?.paidOn(StoreScope.of(context).now());
+              return EmptyNote(
+                title: 'This video is locked',
+                body: paid ?? true
+                    ? 'It opens when your plan includes the exercise.'
+                    : 'It opens when your instructor marks your payment.',
               );
             }
             if (result.hasError) {
@@ -85,7 +103,7 @@ class _VideoScreenState extends State<VideoScreen> {
                 ),
               );
             }
-            return _Player(_player!);
+            return _Player(_video!.player);
           },
         ),
       ),

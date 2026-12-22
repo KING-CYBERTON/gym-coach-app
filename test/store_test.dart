@@ -226,4 +226,30 @@ void main() {
       expect(store.client('brian')!.unlocked, contains(e.id));
     });
   });
+
+  group('monthly payments', () {
+    Client paid(DateTime due) {
+      store.setDueDate(startedOn(now), due);
+      return store.client('x')!;
+    }
+
+    test('the due day itself is still paid for', () {
+      final c = paid(DateTime(2027, 1, 10));
+      expect(c.paidOn(DateTime(2027, 1, 10, 23, 59)), isTrue);
+      expect(c.paidOn(DateTime(2027, 1, 11)), isFalse);
+      expect(Client.fromJson(c.toJson()).dueDate, DateTime(2027, 1, 10));
+    });
+
+    test('paying early keeps the days left, paying late starts today', () {
+      store.markMonthPaid(paid(DateTime(2026, 12, 25)));
+      expect(store.client('x')!.dueDate, DateTime(2027, 1, 25));
+      store.markMonthPaid(paid(DateTime(2026, 12, 1)));
+      expect(store.client('x')!.dueDate, DateTime(2027, 1, 22));
+    });
+
+    test('a month from the 31st ends on the last day', () {
+      expect(monthAfter(DateTime(2027, 1, 31)), DateTime(2027, 2, 28));
+      expect(monthAfter(DateTime(2026, 12, 31)), DateTime(2027, 1, 31));
+    });
+  });
 }

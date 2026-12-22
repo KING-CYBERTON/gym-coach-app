@@ -68,16 +68,6 @@ Future<Exercise?> openExerciseForm(
   MaterialPageRoute<Exercise>(builder: (_) => ExerciseForm(exercise: exercise)),
 );
 
-/// Accepts "youtu.be/abc" as well as full links. Returns null when it isn't a
-/// web address.
-String? normaliseLink(String text) {
-  final t = text.trim();
-  if (t.isEmpty) return '';
-  final uri = Uri.tryParse(t.contains('://') ? t : 'https://$t');
-  if (uri == null || !uri.host.contains('.') || t.contains(' ')) return null;
-  return uri.scheme == 'https' || uri.scheme == 'http' ? '$uri' : null;
-}
-
 class ExerciseForm extends StatefulWidget {
   const ExerciseForm({super.key, this.exercise});
 
@@ -91,7 +81,6 @@ class _ExerciseFormState extends State<ExerciseForm> {
   final _form = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.exercise?.name);
   late final _note = TextEditingController(text: widget.exercise?.note);
-  late final _video = TextEditingController(text: widget.exercise?.videoUrl);
   late String _videoPath = widget.exercise?.videoPath ?? '';
 
   // The id is needed before saving, because the video is stored under it.
@@ -113,7 +102,6 @@ class _ExerciseFormState extends State<ExerciseForm> {
   void dispose() {
     _name.dispose();
     _note.dispose();
-    _video.dispose();
     super.dispose();
   }
 
@@ -168,19 +156,6 @@ class _ExerciseFormState extends State<ExerciseForm> {
               _videoCard(store),
               const SizedBox(height: 14),
             ],
-            TextFormField(
-              controller: _video,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Or a video link',
-                hintText: 'youtube.com/…',
-              ),
-              validator: (v) => normaliseLink(v!) == null
-                  ? 'Enter a web link, such as youtube.com/…'
-                  : null,
-            ),
-            const SizedBox(height: 14),
             Card(
               child: SwitchListTile(
                 title: const Text('Held for time'),
@@ -218,7 +193,6 @@ class _ExerciseFormState extends State<ExerciseForm> {
                       e
                         ..name = _name.text.trim()
                         ..note = _note.text.trim()
-                        ..videoUrl = normaliseLink(_video.text)!
                         ..videoPath = _videoPath
                         ..timed = _timed
                         ..move = _move;
@@ -281,7 +255,7 @@ class _ExerciseFormState extends State<ExerciseForm> {
         leading: const Icon(Icons.play_circle_outline),
         title: const Text('Watch the video'),
         subtitle: const Text(
-          'Clients see it once their plan has this exercise',
+          'Opens for paid-up clients whose plan has this exercise',
         ),
         trailing: IconButton(
           tooltip: 'Remove the video',

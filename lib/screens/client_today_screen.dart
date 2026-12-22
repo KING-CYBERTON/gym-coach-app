@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models.dart';
 import '../store.dart';
@@ -206,11 +205,24 @@ class _Training extends StatelessWidget {
             style: const TextStyle(fontSize: 16, color: inkSoft),
           ),
         ],
-        if (exercise != null && exercise.hasVideo)
+        if (exercise != null && exercise.hasVideo && store.videos != null)
           Center(
             child: TextButton.icon(
-              onPressed: () => _openVideo(context, exercise),
-              icon: const Icon(Icons.play_circle_outline),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => VideoScreen(
+                    title: exercise.name,
+                    path: exercise.videoPath,
+                    client: client,
+                  ),
+                ),
+              ),
+              icon: Icon(
+                client.paidOn(store.now())
+                    ? Icons.play_circle_outline
+                    : Icons.lock_outline,
+              ),
               label: const Text('Watch how'),
             ),
           ),
@@ -311,29 +323,6 @@ class _Training extends StatelessWidget {
         store.undoSet(w, item);
         return;
       }
-    }
-  }
-
-  Future<void> _openVideo(BuildContext context, Exercise e) async {
-    if (e.videoPath.isNotEmpty && StoreScope.of(context).videos != null) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => VideoScreen(title: e.name, path: e.videoPath),
-        ),
-      );
-      return;
-    }
-    final url = e.videoUrl;
-    var opened = false;
-    try {
-      opened = await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (_) {}
-    if (!opened && context.mounted) {
-      showNote(context, "Couldn't open the video. The link is $url");
     }
   }
 }

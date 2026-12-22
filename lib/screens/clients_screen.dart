@@ -16,6 +16,8 @@ const _months = [
 ];
 String formatDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
 
+const _attention = TextStyle(color: warn, fontWeight: FontWeight.w600);
+
 class ClientsScreen extends StatelessWidget {
   const ClientsScreen({super.key});
 
@@ -52,16 +54,26 @@ class ClientsScreen extends StatelessWidget {
                     if (i > 0) const Divider(),
                     ListTile(
                       title: Text(c.name),
-                      subtitle: Text(
-                        store.planMismatch(c) ??
-                            store.plan(c.planId)?.name ??
-                            'No plan yet',
-                        style: c.planId == null || store.planMismatch(c) != null
-                            ? const TextStyle(
-                                color: warn,
-                                fontWeight: FontWeight.w600,
-                              )
-                            : null,
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            store.planMismatch(c) ??
+                                store.plan(c.planId)?.name ??
+                                'No plan yet',
+                            style:
+                                c.planId == null ||
+                                    store.planMismatch(c) != null
+                                ? _attention
+                                : null,
+                          ),
+                          if (c.dueDate case final due?
+                              when !c.paidOn(store.now()))
+                            Text(
+                              'Payment was due ${formatDate(due)}',
+                              style: _attention,
+                            ),
+                        ],
                       ),
                       trailing: StageLabel(c),
                       onTap: () => Navigator.push(
@@ -126,6 +138,7 @@ class ClientScreen extends StatelessWidget {
           ],
           if (AccountScope.maybeOf(context) case final account?)
             ClientLogin(client: c, account: account),
+          _PaymentSection(client: c),
           _FoodSection(client: c),
           SectionTitle(
             'Workout plan',
@@ -227,6 +240,75 @@ class ClientScreen extends StatelessWidget {
       ),
     );
     if (id != null) store.assignPlan(c, id);
+  }
+}
+
+class _PaymentSection extends StatelessWidget {
+  const _PaymentSection({required this.client});
+
+  final Client client;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final due = client.dueDate;
+    final paid = client.paidOn(store.now());
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionTitle(
+          'Payment',
+          action: TextButton(
+            onPressed: () => _chooseDate(context, store),
+            child: const Text('Change date'),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            title: Text(
+              due == null
+                  ? 'Not marked as paid yet'
+                  : paid
+                  ? 'Paid. Next payment due ${formatDate(due)}'
+                  : 'Payment was due ${formatDate(due)}',
+              style: paid ? null : const TextStyle(color: warn),
+            ),
+            subtitle: Text(
+              paid
+                  ? 'Exercise videos are open to ${client.name}'
+                  : 'Exercise videos are locked for ${client.name}',
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.tonal(
+          onPressed: () {
+            store.markMonthPaid(client);
+            showNote(
+              context,
+              'Marked as paid',
+              action: SnackBarAction(
+                label: 'Undo',
+                onPressed: () => store.setDueDate(client, due),
+              ),
+            );
+          },
+          child: const Text('Mark a month as paid'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _chooseDate(BuildContext context, Store store) async {
+    final today = dateOnly(store.now());
+    final d = await showDatePicker(
+      context: context,
+      helpText: 'Next payment due',
+      initialDate: client.dueDate ?? monthAfter(today),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(today.year + 5),
+    );
+    if (d != null) store.setDueDate(client, d);
   }
 }
 

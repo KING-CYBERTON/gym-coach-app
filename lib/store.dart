@@ -219,6 +219,17 @@ class Store extends ChangeNotifier {
     saveClient(c);
   }
 
+  /// Adds a month. Paying early doesn't lose days, and paying late counts from
+  /// today.
+  void markMonthPaid(Client client) {
+    final c = _clients[client.id] ?? client;
+    setDueDate(c, monthAfter(c.paidOn(now()) ? c.dueDate! : dateOnly(now())));
+  }
+
+  void setDueDate(Client client, DateTime? day) {
+    saveClient((_clients[client.id] ?? client)..dueDate = day);
+  }
+
   void setInviteCode(Client client, String code) {
     saveClient((_clients[client.id] ?? client)..inviteCode = code);
   }

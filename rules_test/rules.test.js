@@ -12,7 +12,7 @@ import {
   where, writeBatch,
 } from 'firebase/firestore';
 import {
-  deleteObject, getDownloadURL, listAll, ref, uploadBytes,
+  deleteObject, getBytes, getDownloadURL, listAll, ref, uploadBytes,
 } from 'firebase/storage';
 
 let env;
@@ -39,7 +39,8 @@ beforeEach(async () => {
     await put('gyms/coach', { name: 'Gym' });
     await put('gyms/coach/plans/p1', { id: 'p1' });
     await put('gyms/coach/exercises/e1', { id: 'e1' });
-    await put('gyms/coach/clients/c-amy', { id: 'c-amy', injuries: 'knee', unlocked: ['e1'] });
+    await put('gyms/coach/clients/c-amy', { id: 'c-amy', injuries: 'knee', unlocked: ['e1'],
+      paidUntil: Date.now() + 86400000 });
     await put('gyms/coach/clients/c-ben', { id: 'c-ben', injuries: 'back' });
     await put('gyms/coach/workouts/w-amy', workout('w-amy', 'c-amy'));
     await put('gyms/coach/workouts/w-ben', workout('w-ben', 'c-ben'));
@@ -165,6 +166,19 @@ test('a video opens only for clients whose plan has reached the exercise', async
   await no(listAll(video('amy', 'gyms/coach/videos/e2')));
 });
 
+test('videos close when the paid month runs out', async () => {
+  const path = 'gyms/coach/videos/e1/a';
+  await yes(uploadBytes(video('coach', path), clip, mp4));
+  const pay = (paidUntil) => updateDoc(
+    doc(as('coach'), 'gyms/coach/clients/c-amy'), { paidUntil });
+  await yes(getBytes(video('amy', path)));
+  await yes(pay(Date.now() - 1000));
+  await no(getBytes(video('amy', path)));
+  await yes(pay(null));
+  await no(getBytes(video('amy', path)));
+  await yes(getBytes(video('coach', path)));
+});
+
 test('only the instructor adds and removes videos', async () => {
   const path = 'gyms/coach/videos/e1/b';
   await no(uploadBytes(video('amy', path), clip, mp4));
@@ -177,4 +191,5 @@ test('only the instructor adds and removes videos', async () => {
 
 test('a client cannot unlock a video for themselves', async () => {
   await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { unlocked: ['e1', 'e2'] }));
+  await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { paidUntil: 9e15 }));
 });

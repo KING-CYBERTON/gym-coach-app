@@ -1,4 +1,5 @@
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
@@ -151,6 +152,11 @@ class _Loading extends StatelessWidget {
   );
 }
 
+/// Phones only. In a browser Firebase fetches files through a link that works
+/// anywhere, and the page can't stop anyone saving the video. Browser tests
+/// against the emulator still play them.
+const _playsVideos = !kIsWeb || bool.hasEnvironment('EMULATOR');
+
 /// The gym's own data, for whoever is logged in.
 class _Session extends StatefulWidget {
   const _Session({super.key, required this.account, required this.profile});
@@ -171,10 +177,9 @@ class _SessionState extends State<_Session> {
       gymId: widget.profile.gymId,
       clientId: widget.profile.clientId,
     ),
-    videos: FirebaseVideos(
-      FirebaseStorage.instance,
-      gymId: widget.profile.gymId,
-    ),
+    videos: _playsVideos
+        ? FirebaseVideos(FirebaseStorage.instance, gymId: widget.profile.gymId)
+        : null,
   );
 
   @override
