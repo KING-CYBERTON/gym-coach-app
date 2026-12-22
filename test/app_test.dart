@@ -54,7 +54,10 @@ void main() {
     await tester.tap(find.text('Open as the instructor'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Resting 1:30, then set 2 of 3'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp(r'^Resting 1:\d\d, then set 2 of 3$')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -7,6 +7,7 @@ import 'firestore_repository.dart';
 import 'repository.dart';
 import 'sample_data.dart';
 import 'screens/client_today_screen.dart';
+import 'screens/fee_screen.dart';
 import 'screens/instructor_shell.dart';
 import 'screens/role_screen.dart';
 import 'screens/sign_in_screen.dart';
@@ -81,6 +82,21 @@ class GymCoachApp extends StatefulWidget {
 
 class _GymCoachAppState extends State<GymCoachApp> {
   late bool _trial = widget.account == null;
+  late final AppLifecycleListener _resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    _resumed = AppLifecycleListener(
+      onResume: () => widget.account?.checkLock(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _resumed.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -123,6 +139,13 @@ class _GymCoachAppState extends State<GymCoachApp> {
                 ),
               ),
             ),
+          ),
+          // Takes the gym's data off the phone's screen and out of its memory.
+          AccountStatus.ready when account.locked => _app(
+            'locked',
+            account.profile!.isInstructor
+                ? LockedGymScreen(account)
+                : PausedClientScreen(account),
           ),
           AccountStatus.ready => _Session(
             key: ValueKey(account.profile),
@@ -180,6 +203,7 @@ class _SessionState extends State<_Session> {
     videos: _playsVideos
         ? FirebaseVideos(FirebaseStorage.instance, gymId: widget.profile.gymId)
         : null,
+    onRefusedLate: widget.account.noteLostChanges,
   );
 
   @override

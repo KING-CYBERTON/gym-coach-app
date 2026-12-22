@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_coach/exercise_library.dart';
 import 'package:gym_coach/models.dart';
@@ -183,6 +185,22 @@ void main() {
     expect(formatNumber(12000), '12,000');
   });
 
+  test('a change refused after closing is passed on', () async {
+    var refused = 0;
+    final answer = Completer<void>();
+    final closing = Store(
+      _RefusingRepository(sampleData(now), answer.future),
+      now: () => now,
+      onRefusedLate: () => refused++,
+    );
+    await pumpEventQueue();
+    closing.saveClient(closing.clients.first);
+    closing.dispose();
+    answer.completeError('locked');
+    await pumpEventQueue();
+    expect(refused, 1);
+  });
+
   group('exercise library', () {
     List<String> search(String typed) => [
       for (final e in library)
@@ -278,4 +296,13 @@ void main() {
       expect(monthAfter(DateTime(2026, 12, 31)), DateTime(2027, 1, 31));
     });
   });
+}
+
+/// Answers every change with [answer].
+class _RefusingRepository extends MemoryRepository {
+  _RefusingRepository(super.data, this.answer);
+  final Future<void> answer;
+
+  @override
+  Future<void> put(String collection, String id, Json record) => answer;
 }
