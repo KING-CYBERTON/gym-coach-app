@@ -286,8 +286,9 @@ export class Billing {
       const ref = this.#payment(code);
       const payment = (await tx.get(ref)).data();
       if (!payment?.reversed || payment.takenBackAt) return false;
-      if (payment.gymId) {
-        const gym = await tx.get(this.#gym(payment.gymId));
+      const gym = payment.gymId && await tx.get(this.#gym(payment.gymId));
+      // The payment stays on record after a gym deletes its account.
+      if (gym?.exists) {
         const { creditCents, paidUntil, lastPayment, recentPayments = [] } = gym.data();
         tx.update(gym.ref, {
           ...removePayment(
