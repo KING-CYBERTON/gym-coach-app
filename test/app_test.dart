@@ -26,6 +26,9 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    // The exercise figures loop for ever, which pumpAndSettle would wait for.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     SharedPreferences.setMockInitialValues({});
@@ -98,6 +101,7 @@ void main() {
     final item = store.plan('starter')!.days.first.items.last;
     expect(store.exercise(item.exerciseId)!.name, 'Burpees');
     expect(item.target.reps, 11);
+    expect(store.exercise(item.exerciseId)!.move, isNull);
   });
 
   testWidgets('a new client starts on the plan for their stage', (

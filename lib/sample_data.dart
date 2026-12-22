@@ -58,6 +58,10 @@ Map<String, List<Json>> sampleData(DateTime now) {
     ),
   ];
 
+  for (final e in exercises) {
+    e.move = Move.guess(e.name);
+  }
+
   var n = 0;
   PlanItem item(
     String exercise,

@@ -180,4 +180,11 @@ void main() {
     expect(formatNumber(2200), '2,200');
     expect(formatNumber(12000), '12,000');
   });
+
+  test('an animation is suggested from the exercise name', () {
+    expect(Move.guess('Bulgarian split squat'), Move.squat);
+    expect(Move.guess('Seated cable row'), Move.row);
+    expect(Move.guess('Skipping rope'), isNull);
+    expect(store.exercises.where((e) => e.move == null), isEmpty);
+  });
 }

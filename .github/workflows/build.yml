@@ -49,6 +49,31 @@ jobs:
           name: gym-coach-android
           path: build/app/outputs/flutter-apk/app-*-release.apk
 
+  # Puts the app on the Releases page, where a phone can download it directly.
+  # Only this job may write to the repository.
+  release:
+    needs: app
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.number && format('test-pr-{0}', github.event.number) || 'test-main' }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: gym-coach-android
+      - run: |
+          mv app-arm64-v8a-release.apk gym-coach.apk
+          mv app-armeabi-v7a-release.apk gym-coach-older-phones.apk
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --prerelease \
+            --title "Test version ($TAG)" \
+            --notes "Android test version. Most phones need gym-coach.apk."
+          gh release upload "$TAG" gym-coach.apk gym-coach-older-phones.apk --clobber
+
   rules:
     runs-on: ubuntu-latest
     timeout-minutes: 10
