@@ -117,7 +117,9 @@ class _GymCoachAppState extends State<GymCoachApp> {
           AccountStatus.loading => _app('loading', const _Loading()),
           AccountStatus.signedOut => _app(
             'signedOut',
-            SignInScreen(onTry: () => setState(() => _trial = true)),
+            SignInScreen(
+              onTry: _offersTrial ? () => setState(() => _trial = true) : null,
+            ),
           ),
           AccountStatus.needsRole => _app('needsRole', const RoleScreen()),
           AccountStatus.failed => _app(
@@ -177,6 +179,10 @@ class _Loading extends StatelessWidget {
     body: Center(child: CircularProgressIndicator(semanticsLabel: 'Loading')),
   );
 }
+
+/// Development versions let anyone look around with made-up clients. The version
+/// on Google Play doesn't.
+const _offersTrial = bool.fromEnvironment('TRIAL');
 
 /// Phones only. In a browser Firebase fetches files through a link that works
 /// anywhere, and the page can't stop anyone saving the video. Browser tests

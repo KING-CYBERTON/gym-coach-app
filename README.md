@@ -18,7 +18,18 @@ live board. Each client sees only their own workout.
   signs up with it and sees only their own plan. Sets marked on one phone show
   on the other.
 
-The login screen also opens a trial with made-up clients, kept on the device.
+In development versions the login screen also opens a trial with made-up
+clients, kept on the device.
+
+## Branches
+
+- `development` is where new work goes and where it is tested. Every pull
+  request goes here first.
+- `main` is production: what goes to Google Play. It changes only by a pull
+  request from `development`, once the work there is approved.
+
+Each push to either one puts a new Android version on the Releases page, under
+`test-development` or `test-main`.
 
 ## Run it
 
@@ -26,7 +37,7 @@ Needs Flutter 3.50 or newer.
 
 ```
 flutter pub get
-flutter run
+flutter run --dart-define=TRIAL=true
 ```
 
 Before committing: `flutter analyze`, `flutter test`, and `npm test` in
@@ -65,7 +76,7 @@ a payment, so they must not link to a billing page.
 
 ## Google Play
 
-Each build also makes an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
+Builds of `main` also make an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
 Releases page. To sign the newest one from main, run `bash play/sign.sh` in
 Google Cloud Shell as the owner of the Firebase project. The upload key and its
 password live only in that project's Secret Manager, as `play-upload-key`.
