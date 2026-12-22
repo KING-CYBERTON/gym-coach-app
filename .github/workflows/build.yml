@@ -3,7 +3,7 @@ name: Check and build
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, development]
 
 permissions:
   contents: read
@@ -16,6 +16,9 @@ jobs:
   app:
     runs-on: ubuntu-latest
     env:
+      # The trial with made-up clients is for testing, not for the version that
+      # goes to Google Play.
+      TRIAL: ${{ (github.base_ref || github.ref_name) != 'main' }}
       # Where the app reports problems. Not a secret: it can only add reports.
       SENTRY_DSN: https://c98c3b879cad733da1f115131afb987a@o4511507891879936.ingest.us.sentry.io/4512646637682688
     timeout-minutes: 40
@@ -55,16 +58,18 @@ jobs:
           key: gradle-${{ hashFiles('pubspec.lock', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
       # One file per phone type, which keeps each download small.
-      - run: flutter build apk --release --target-platform android-arm64,android-arm --split-per-abi --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN
+      - run: flutter build apk --release --target-platform android-arm64,android-arm --split-per-abi --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN --dart-define=TRIAL=$TRIAL
       - uses: actions/upload-artifact@v7
         with:
           name: gym-coach-android
           path: build/app/outputs/flutter-apk/app-*-release.apk
       # For Google Play. Unsigned: `play/sign.sh` signs it.
-      - run: flutter build appbundle --release --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN
+      - if: env.TRIAL == 'false'
+        run: flutter build appbundle --release --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN
         env:
           PLAY_BUNDLE: "true"
-      - uses: actions/upload-artifact@v7
+      - if: env.TRIAL == 'false'
+        uses: actions/upload-artifact@v7
         with:
           name: gym-coach-play
           path: build/app/outputs/bundle/release/app-release.aab
@@ -81,23 +86,22 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.event.number && format('test-pr-{0}', github.event.number) || 'test-main' }}
+      TAG: ${{ github.event.number && format('test-pr-{0}', github.event.number) || format('test-{0}', github.ref_name) }}
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: gym-coach-android
-      - uses: actions/download-artifact@v7
-        with:
-          name: gym-coach-play
+          pattern: gym-coach-*
+          merge-multiple: true
       - run: |
-          mv app-release.aab gym-coach-play-unsigned.aab
+          test ! -f app-release.aab || mv app-release.aab gym-coach-play-unsigned.aab
           mv app-arm64-v8a-release.apk gym-coach.apk
           mv app-armeabi-v7a-release.apk gym-coach-older-phones.apk
           gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --prerelease \
             --title "Test version ($TAG)" \
             --notes "Android test version. Most phones need gym-coach.apk."
-          gh release upload "$TAG" gym-coach.apk gym-coach-older-phones.apk \
-            gym-coach-play-unsigned.aab --clobber
+          gh release upload "$TAG" gym-coach.apk gym-coach-older-phones.apk --clobber
+          test ! -f gym-coach-play-unsigned.aab ||
+            gh release upload "$TAG" gym-coach-play-unsigned.aab --clobber
 
   rules:
     runs-on: ubuntu-latest
