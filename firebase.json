@@ -6,10 +6,16 @@
       "codebase": "payments",
       "source": "functions",
       "ignore": ["node_modules", "test", "connect.js", "setup.sh", ".secret.local", "*.log"]
+    },
+    {
+      "codebase": "accounts",
+      "source": "accounts",
+      "ignore": ["node_modules", "test", "*.log"]
     }
   ],
   "hosting": {
     "public": "billing-site",
+    "cleanUrls": true,
     "headers": [
       {
         "source": "**",

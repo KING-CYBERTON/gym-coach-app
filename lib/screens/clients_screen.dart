@@ -103,7 +103,7 @@ class ClientScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final c = store.client(clientId);
-    if (c == null) return const Scaffold();
+    if (c == null) return const DeletedScreen('This client was deleted');
     final plan = store.plan(c.planId);
     final mismatch = store.planMismatch(c);
     return Scaffold(

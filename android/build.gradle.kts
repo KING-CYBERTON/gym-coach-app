@@ -1,7 +1,11 @@
 allprojects {
     repositories {
         google()
-        mavenCentral()
+        mavenCentral {
+            // These come from Flutter's own server. Asking here first gets
+            // builds refused for asking too often.
+            content { excludeGroup("io.flutter") }
+        }
     }
 }
 

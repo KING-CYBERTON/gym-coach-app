@@ -2,13 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../account.dart';
 import '../app.dart';
+import '../privacy.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key, required this.onTry});
 
-  final VoidCallback onTry;
+  /// Opens the trial. Null leaves it out.
+  final VoidCallback? onTry;
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -148,9 +150,14 @@ class _SignInScreenState extends State<SignInScreen> {
               const SizedBox(height: 18),
               const Divider(),
               const SizedBox(height: 6),
-              TextButton(
-                onPressed: widget.onTry,
-                child: const Text('Try it first with made-up clients'),
+              if (widget.onTry case final onTry?)
+                TextButton(
+                  onPressed: onTry,
+                  child: const Text('Try it first with made-up clients'),
+                ),
+              const TextButton(
+                onPressed: openPrivacyPolicy,
+                child: Text('Privacy policy'),
               ),
             ],
           ),

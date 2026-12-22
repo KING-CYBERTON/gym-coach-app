@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete your Gym Coach account</title>
+  <meta name="description" content="Delete your Gym Coach login and the data kept with it.">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="delete.js"></script>
+</head>
+<body>
+  <!-- Google Play doesn't let the app open a page that leads to a payment, so
+       this page and privacy.html must never link to the billing page. -->
+  <header>
+    <p class="brand">Gym Coach</p>
+  </header>
+
+  <main>
+    <section id="ask">
+      <h1>Delete your account</h1>
+      <p>This deletes your Gym Coach login and its data for good. It can't be undone. You don't need the app for it. If you have the app, the same choice is in the account menu.</p>
+      <h2>If you're a client</h2>
+      <p>Your details, workouts and food plan are deleted. Your instructor can no longer see them.</p>
+      <h2>If you're an instructor</h2>
+      <p>Your whole gym is deleted: all clients and their records, plans, exercises, videos and food plans. Any paid days or money left over on your account are lost. We keep a record of payments you made, without your name.</p>
+
+      <form id="delete-form" class="card">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <label class="check"><input id="sure" type="checkbox" required> I understand that this can't be undone</label>
+        <button type="submit">Delete my account</button>
+        <button type="button" id="forgot" class="quiet">Forgot password?</button>
+        <p id="note" class="note" role="status"></p>
+      </form>
+      <noscript><p>This form needs JavaScript. Email us instead.</p></noscript>
+      <p>Can't log in? Write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a> from the email address of your account, and we'll delete it.</p>
+      <p><a href="privacy">Privacy policy</a></p>
+    </section>
+
+    <section id="done" hidden>
+      <h1 tabindex="-1">Your account is deleted</h1>
+      <p>Your login and its data are gone. You can remove the app from your phone.</p>
+    </section>
+  </main>
+</body>
+</html>

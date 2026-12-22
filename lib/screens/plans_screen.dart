@@ -181,7 +181,7 @@ class PlanScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final p = store.plan(planId);
-    if (p == null) return const Scaffold();
+    if (p == null) return const DeletedScreen('This plan was deleted');
     final clients = store.clientsOn(p);
     return Scaffold(
       appBar: AppBar(
