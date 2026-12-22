@@ -94,6 +94,8 @@ class Account extends ChangeNotifier {
 
   DateTime? _locksAt;
 
+  DateTime? get locksAt => _locksAt;
+
   /// True once the monthly fee is late past the grace days. The security rules
   /// then refuse the gym's data to everyone in it.
   bool get locked => switch (_locksAt) {
@@ -121,6 +123,7 @@ class Account extends ChangeNotifier {
     fee = null;
     _locksAt = null;
     changesLost = false;
+    beforeSignOut = null;
     if (user == null) {
       _set(AccountStatus.signedOut);
       return;
@@ -248,7 +251,19 @@ class Account extends ChangeNotifier {
   Future<void> resetPassword(String email) =>
       _explain(() => _auth.sendPasswordResetEmail(email: email));
 
-  Future<void> signOut() => _auth.signOut();
+  String get uid => _auth.currentUser!.uid;
+
+  /// Tidies up while the login still works.
+  Future<void> Function()? beforeSignOut;
+
+  Future<void> signOut() async {
+    try {
+      await beforeSignOut?.call().timeout(const Duration(seconds: 4));
+    } catch (e, s) {
+      if (e is! TimeoutException) report('Logging out', e, s);
+    }
+    await _auth.signOut();
+  }
 
   Future<void> becomeInstructor(String gymName) => _explain(() {
     final uid = _auth.currentUser!.uid;

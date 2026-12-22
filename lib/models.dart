@@ -56,8 +56,10 @@ class Client {
     this.paidUntil,
     Map<String, Target>? overrides,
     Set<String>? unlocked,
+    Set<int>? trainingDays,
   }) : overrides = overrides ?? {},
-       unlocked = unlocked ?? {};
+       unlocked = unlocked ?? {},
+       trainingDays = trainingDays ?? {};
 
   final String id;
   String name;
@@ -93,6 +95,9 @@ class Client {
   /// only these exercises' videos to them, so earlier stages stay open.
   final Set<String> unlocked;
 
+  /// The weekdays they train, 1 for Monday to 7 for Sunday, for reminders.
+  final Set<int> trainingDays;
+
   Stage stageOn(DateTime day) {
     final months = _fullMonthsBetween(startDate, day);
     if (months >= 2) return Stage.month3;
@@ -120,6 +125,7 @@ class Client {
     'paidUntil': paidUntil?.millisecondsSinceEpoch,
     'overrides': {for (final e in overrides.entries) e.key: e.value.toJson()},
     'unlocked': [...unlocked],
+    'trainingDays': [...trainingDays]..sort(),
   };
 
   factory Client.fromJson(Map<String, dynamic> j) => Client(
@@ -139,6 +145,7 @@ class Client {
         e.key as String: Target.fromJson(Map<String, dynamic>.from(e.value)),
     },
     unlocked: {...?(j['unlocked'] as List?)?.cast<String>()},
+    trainingDays: {...?(j['trainingDays'] as List?)?.cast<int>()},
   );
 }
 
@@ -517,3 +524,13 @@ String describeTarget(Target t, {required bool timed}) => [
   '${t.sets} ${t.sets == 1 ? 'set' : 'sets'} of ${t.reps}${timed ? ' sec' : ''}',
   if (t.kg > 0) formatKg(t.kg),
 ].join(' · ');
+
+const weekdays = [
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
+  'Sunday',
+];
+
+/// "Mon, Wed, Fri".
+String describeDays(Set<int> days) =>
+    [for (final d in days.toList()..sort()) weekdays[d - 1].substring(0, 3)]
+        .join(', ');
