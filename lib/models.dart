@@ -1,6 +1,8 @@
 /// The app's data. Each top-level class maps to one Firestore collection.
 library;
 
+import 'exercise_library.dart';
+
 /// How far a client is in their training. Plans are written for a stage.
 enum Stage {
   week1('Week 1'),
@@ -54,8 +56,10 @@ class Client {
     this.paidUntil,
     Map<String, Target>? overrides,
     Set<String>? unlocked,
+    Set<int>? trainingDays,
   }) : overrides = overrides ?? {},
-       unlocked = unlocked ?? {};
+       unlocked = unlocked ?? {},
+       trainingDays = trainingDays ?? {};
 
   final String id;
   String name;
@@ -91,6 +95,9 @@ class Client {
   /// only these exercises' videos to them, so earlier stages stay open.
   final Set<String> unlocked;
 
+  /// The weekdays they train, 1 for Monday to 7 for Sunday, for reminders.
+  final Set<int> trainingDays;
+
   Stage stageOn(DateTime day) {
     final months = _fullMonthsBetween(startDate, day);
     if (months >= 2) return Stage.month3;
@@ -118,6 +125,7 @@ class Client {
     'paidUntil': paidUntil?.millisecondsSinceEpoch,
     'overrides': {for (final e in overrides.entries) e.key: e.value.toJson()},
     'unlocked': [...unlocked],
+    'trainingDays': [...trainingDays]..sort(),
   };
 
   factory Client.fromJson(Map<String, dynamic> j) => Client(
@@ -137,33 +145,8 @@ class Client {
         e.key as String: Target.fromJson(Map<String, dynamic>.from(e.value)),
     },
     unlocked: {...?(j['unlocked'] as List?)?.cast<String>()},
+    trainingDays: {...?(j['trainingDays'] as List?)?.cast<int>()},
   );
-}
-
-/// The movements the app can draw. See `widgets/move_figure.dart`.
-enum Move {
-  jumpingJack('Jumping jack', ['jumping jack', 'star jump']),
-  squat('Squat', ['squat']),
-  lunge('Lunge', ['lunge', 'split']),
-  hinge('Deadlift', ['deadlift', 'good morning', 'swing']),
-  pushUp('Push-up', ['push-up', 'push up', 'pushup', 'press-up', 'press up']),
-  benchPress('Bench press', ['bench press', 'chest press']),
-  overheadPress('Overhead press', ['shoulder press', 'overhead press']),
-  row('Row', ['row']),
-  pulldown('Pulldown', ['pulldown', 'pull down']),
-  curl('Curl', ['curl']),
-  plank('Plank', ['plank']),
-  sitUp('Sit-up', ['sit-up', 'sit up', 'situp', 'crunch']);
-
-  const Move(this.label, this._words);
-  final String label;
-  final List<String> _words;
-
-  /// The movement an exercise name suggests, if any.
-  static Move? guess(String name) {
-    final n = name.toLowerCase();
-    return values.where((m) => m._words.any(n.contains)).firstOrNull;
-  }
 }
 
 class Exercise {
@@ -189,7 +172,8 @@ class Exercise {
   /// Held for seconds instead of counted in reps, like a plank.
   bool timed;
 
-  /// The animation shown beside it.
+  /// The animation shown beside it. Null for a custom exercise, which gets
+  /// the shared one.
   Move? move;
 
   Map<String, dynamic> toJson() => {
@@ -207,10 +191,8 @@ class Exercise {
     note: j['note'],
     videoPath: j['videoPath'] ?? '',
     timed: j['timed'],
-    // Exercises saved before there were animations have no choice stored.
-    move: j.containsKey('move')
-        ? Move.values.where((m) => m.name == j['move']).firstOrNull
-        : Move.guess(j['name']),
+    // Also covers exercises saved before the library existed.
+    move: Move.named(j['move']) ?? libraryMove(j['name']),
   );
 }
 
@@ -542,3 +524,13 @@ String describeTarget(Target t, {required bool timed}) => [
   '${t.sets} ${t.sets == 1 ? 'set' : 'sets'} of ${t.reps}${timed ? ' sec' : ''}',
   if (t.kg > 0) formatKg(t.kg),
 ].join(' · ');
+
+const weekdays = [
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
+  'Sunday',
+];
+
+/// "Mon, Wed, Fri".
+String describeDays(Set<int> days) =>
+    [for (final d in days.toList()..sort()) weekdays[d - 1].substring(0, 3)]
+        .join(', ');

@@ -528,7 +528,7 @@ class _ExercisePickerState extends State<_ExercisePicker> {
                   leading: const Icon(Icons.add),
                   title: const Text('Add a new exercise'),
                   onTap: () async {
-                    final e = await openExerciseForm(context);
+                    final e = await addExercise(context, search: _query);
                     if (e != null && context.mounted) Navigator.pop(context, e);
                   },
                 ),

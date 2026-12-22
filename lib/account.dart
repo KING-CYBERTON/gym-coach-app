@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
@@ -25,6 +26,32 @@ class Profile {
   int get hashCode => Object.hash(gymId, clientId);
 }
 
+/// What the gym pays to use the app, for the instructor to see. Only the
+/// payment functions in Firebase write it.
+class MonthlyFee {
+  MonthlyFee.fromJson(Map<String, dynamic> j)
+    : account = j['account'],
+      paidUntil = (j['paidUntil'] as Timestamp).toDate(),
+      locksAt = (j['locksAt'] as Timestamp).toDate(),
+      creditCents = j['creditCents'],
+      lastPayment = switch (j['lastPayment']) {
+        {'code': final String code, 'cents': final int cents, 'at': final at} =>
+          (code: code, cents: cents, at: (at as Timestamp).toDate()),
+        _ => null,
+      };
+
+  /// The number typed as the account when paying.
+  final String account;
+  final DateTime paidUntil;
+
+  /// A few days after [paidUntil].
+  final DateTime locksAt;
+
+  /// Paid, but not enough for a month yet.
+  final int creditCents;
+  final ({String code, int cents, DateTime at})? lastPayment;
+}
+
 /// A problem to show to the person as it is written.
 class AccountProblem implements Exception {
   const AccountProblem(this.message);
@@ -41,26 +68,62 @@ enum AccountStatus { loading, signedOut, needsRole, ready, failed }
 /// - `users/{uid}` says whether a login is an instructor or a client.
 /// - `gyms/{uid of the instructor}` holds everything that instructor adds.
 /// - `invites/{code}` ties one client in one gym to whoever signs up with it.
+/// - `billing/{uid of the instructor}` is the gym's monthly fee. The date the
+///   gym locks is copied to each of its logins as `gymLocksAt`.
 class Account extends ChangeNotifier {
-  Account(this._auth, this.db) {
+  Account(this._auth, this.db, this._functions) {
     _authSub = _auth.authStateChanges().listen(_onUser);
   }
 
   final FirebaseAuth _auth;
   final FirebaseFirestore db;
+  final FirebaseFunctions _functions;
   late final StreamSubscription<User?> _authSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _profileSub;
+
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _feeSub;
+  Timer? _lockTimer;
 
   bool _savingRole = false;
 
   AccountStatus status = AccountStatus.loading;
   Profile? profile;
 
+  /// Null for clients, and until the fee is set up in Firebase.
+  MonthlyFee? fee;
+
+  DateTime? _locksAt;
+
+  DateTime? get locksAt => _locksAt;
+
+  /// True once the monthly fee is late past the grace days. The security rules
+  /// then refuse the gym's data to everyone in it.
+  bool get locked => switch (_locksAt) {
+    final at? => !DateTime.now().isBefore(at),
+    null => false,
+  };
+
+  /// Whether something changed without a connection reached Firebase after the
+  /// gym had locked, and was refused.
+  bool changesLost = false;
+
+  void noteLostChanges() {
+    if (!locked || changesLost) return;
+    changesLost = true;
+    notifyListeners();
+  }
+
   String get email => _auth.currentUser?.email ?? '';
 
   void _onUser(User? user) {
     _profileSub?.cancel();
+    _feeSub?.cancel();
+    _lockTimer?.cancel();
     profile = null;
+    fee = null;
+    _locksAt = null;
+    changesLost = false;
+    beforeSignOut = null;
     if (user == null) {
       _set(AccountStatus.signedOut);
       return;
@@ -81,8 +144,13 @@ class Account extends ChangeNotifier {
                 gymId: data['gymId'],
                 clientId: data['clientId'],
               );
-              if (found == profile) return;
+              final locksAt = (data['gymLocksAt'] as Timestamp?)?.toDate();
+              if (found == profile && locksAt == _locksAt) return;
+              if (found != profile && found.isInstructor) _watchFee(user.uid);
               profile = found;
+              _locksAt = locksAt;
+              if (!locked) changesLost = false;
+              _waitForLock();
               _set(AccountStatus.ready);
             } else if (!doc.metadata.isFromCache) {
               // Only the server can say that a login has no role yet.
@@ -93,6 +161,75 @@ class Account extends ChangeNotifier {
             if (_auth.currentUser?.uid == user.uid) _set(AccountStatus.failed);
           },
         );
+  }
+
+  /// Nothing arrives from Firebase when the date passes, so the app watches the
+  /// clock. It looks at least once an hour, because a timer stands still while
+  /// the phone sleeps.
+  void _waitForLock() {
+    _lockTimer?.cancel();
+    final at = _locksAt;
+    if (at == null || locked) return;
+    final left = at.difference(DateTime.now()) + const Duration(seconds: 1);
+    const hour = Duration(hours: 1);
+    _lockTimer = Timer(left < hour ? left : hour, checkLock);
+  }
+
+  /// Also called when the app comes back to the screen.
+  void checkLock() {
+    _waitForLock();
+    if (locked) notifyListeners();
+  }
+
+  void _watchFee(String gymId) {
+    var asked = false;
+    _feeSub?.cancel();
+    _feeSub = db.collection('billing').doc(gymId).snapshots().listen(
+      (doc) {
+        if (doc.data() case final data?) {
+          fee = MonthlyFee.fromJson(data);
+          notifyListeners();
+        } else if (!doc.metadata.isFromCache && !asked) {
+          asked = true;
+          // Until the payment functions are in Firebase this fails, and the
+          // gym simply stays open.
+          _functions.httpsCallable('openBilling').call<void>().ignore();
+        }
+      },
+      // Refused until the rules for it are in Firebase.
+      onError: (_) {},
+    );
+  }
+
+  /// Uses a payment that was sent with a wrong account number.
+  Future<void> claimPayment(String code) async {
+    try {
+      await _functions
+          .httpsCallable('claimPayment')
+          .call<void>({'code': code})
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const AccountProblem(_offline);
+    } on FirebaseFunctionsException catch (e, s) {
+      throw AccountProblem(switch (e.code) {
+        // Written for the instructor in `functions/index.js`.
+        'invalid-argument' ||
+        'not-found' ||
+        'resource-exhausted' ||
+        'failed-precondition' => e.message ?? "That code didn't work.",
+        'unavailable' || 'deadline-exceeded' => _offline,
+        _ => _unexpected(e, s, 'Using an M-Pesa code'),
+      });
+    }
+  }
+
+  /// All a client can see while the gym is locked. Null without a plan.
+  Future<String?> todaysWorkoutName() async {
+    final answer = await _functions
+        .httpsCallable('todaysWorkout')
+        .call<Object?>()
+        .timeout(const Duration(seconds: 20));
+    return (answer.data as Map?)?['name'] as String?;
   }
 
   void _set(AccountStatus s) {
@@ -114,7 +251,19 @@ class Account extends ChangeNotifier {
   Future<void> resetPassword(String email) =>
       _explain(() => _auth.sendPasswordResetEmail(email: email));
 
-  Future<void> signOut() => _auth.signOut();
+  String get uid => _auth.currentUser!.uid;
+
+  /// Tidies up while the login still works.
+  Future<void> Function()? beforeSignOut;
+
+  Future<void> signOut() async {
+    try {
+      await beforeSignOut?.call().timeout(const Duration(seconds: 4));
+    } catch (e, s) {
+      if (e is! TimeoutException) report('Logging out', e, s);
+    }
+    await _auth.signOut();
+  }
 
   Future<void> becomeInstructor(String gymName) => _explain(() {
     final uid = _auth.currentUser!.uid;
@@ -210,8 +359,12 @@ class Account extends ChangeNotifier {
       .snapshots()
       .map((d) => d.data()?['usedBy'] != null);
 
-  static String _unexpected(FirebaseException e, StackTrace s) {
-    report('Logging in or joining', e, s);
+  static String _unexpected(
+    FirebaseException e,
+    StackTrace s, [
+    String doing = 'Logging in or joining',
+  ]) {
+    report(doing, e, s);
     return "That didn't work (${e.code}). Try again.";
   }
 
@@ -246,6 +399,8 @@ class Account extends ChangeNotifier {
   void dispose() {
     _authSub.cancel();
     _profileSub?.cancel();
+    _feeSub?.cancel();
+    _lockTimer?.cancel();
     super.dispose();
   }
 }

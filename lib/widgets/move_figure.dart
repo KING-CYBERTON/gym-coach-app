@@ -2,8 +2,9 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../models.dart';
+import '../exercise_library.dart';
 import '../theme.dart';
+import 'figures.dart';
 
 /// A small figure that repeats the movement of an exercise.
 class MoveFigure extends StatefulWidget {
@@ -53,14 +54,25 @@ class _MoveFigureState extends State<MoveFigure>
     child: SizedBox.square(
       dimension: widget.size,
       child: switch (widget.move) {
-        null => Icon(
-          Icons.fitness_center,
-          size: widget.size * .5,
-          color: inkSoft,
+        // Every custom exercise shares this one: a dumbbell being lifted.
+        null => AnimatedBuilder(
+          animation: _eased,
+          builder: (context, child) => Transform.translate(
+            offset: Offset(0, widget.size * .12 * (1 - 2 * _eased.value)),
+            child: Transform.rotate(
+              angle: .5 * _eased.value - .25,
+              child: child,
+            ),
+          ),
+          child: Icon(
+            Icons.fitness_center,
+            size: widget.size * .6,
+            color: widget.color,
+          ),
         ),
         final move => RepaintBoundary(
           child: CustomPaint(
-            painter: _FigurePainter(_figures[move]!, _eased, widget.color),
+            painter: _FigurePainter(figures[move]!, _eased, widget.color),
           ),
         ),
       },
@@ -68,245 +80,10 @@ class _MoveFigureState extends State<MoveFigure>
   );
 }
 
-/// Where the body is at one end of the movement, on a 100 by 100 grid with the
-/// floor at 92. Knees and elbows are worked out from fixed limb lengths, so the
-/// figure never stretches.
-class _Pose {
-  const _Pose({
-    required this.neck,
-    required this.hip,
-    required this.feet,
-    required this.hands,
-  });
-
-  final Offset neck;
-  final Offset hip;
-
-  /// The far side first, then the near side.
-  final (Offset, Offset) feet;
-  final (Offset, Offset) hands;
-
-  static _Pose lerp(_Pose a, _Pose b, double t) {
-    Offset mix(Offset x, Offset y) => Offset.lerp(x, y, t)!;
-    return _Pose(
-      neck: mix(a.neck, b.neck),
-      hip: mix(a.hip, b.hip),
-      feet: (mix(a.feet.$1, b.feet.$1), mix(a.feet.$2, b.feet.$2)),
-      hands: (mix(a.hands.$1, b.hands.$1), mix(a.hands.$2, b.hands.$2)),
-    );
-  }
-}
-
-enum _Held { nothing, dumbbell, bar, cable }
-
-class _Figure {
-  const _Figure(
-    this.start,
-    this.end, {
-    this.elbow = const Offset(0, 1),
-    this.held = _Held.nothing,
-    this.bench,
-    this.facingUs = false,
-  });
-
-  final _Pose start;
-  final _Pose end;
-
-  /// Which way elbows point when the arm bends.
-  final Offset elbow;
-  final _Held held;
-
-  /// Something to lie or sit on.
-  final Rect? bench;
-
-  /// Seen from the front, so limbs bend outwards to both sides.
-  final bool facingUs;
-}
-
-(Offset, Offset) _both(double x, double y) => (Offset(x, y), Offset(x, y));
-
-final _standing = _Pose(
-  neck: const Offset(50, 25),
-  hip: const Offset(50, 51),
-  feet: (const Offset(47, 92), const Offset(52, 92)),
-  hands: _both(54, 53),
-);
-
-final Map<Move, _Figure> _figures = {
-  Move.jumpingJack: const _Figure(
-    _Pose(
-      neck: Offset(50, 25),
-      hip: Offset(50, 51),
-      feet: (Offset(45, 92), Offset(55, 92)),
-      hands: (Offset(38, 51), Offset(62, 51)),
-    ),
-    _Pose(
-      neck: Offset(50, 23),
-      hip: Offset(50, 49),
-      feet: (Offset(33, 87), Offset(67, 87)),
-      hands: (Offset(35, -1), Offset(65, -1)),
-    ),
-    facingUs: true,
-  ),
-  Move.squat: _Figure(
-    _Pose(
-      neck: _standing.neck,
-      hip: _standing.hip,
-      feet: _standing.feet,
-      hands: _both(61, 36),
-    ),
-    _Pose(
-      neck: const Offset(52, 49),
-      hip: const Offset(37, 71),
-      feet: _standing.feet,
-      hands: _both(63, 58),
-    ),
-    held: _Held.dumbbell,
-  ),
-  Move.hinge: _Figure(
-    _standing,
-    _Pose(
-      neck: const Offset(65, 45),
-      hip: const Offset(41, 54),
-      feet: _standing.feet,
-      hands: _both(62, 72),
-    ),
-    held: _Held.bar,
-  ),
-  Move.lunge: _Figure(
-    _standing,
-    _Pose(
-      neck: const Offset(49, 45),
-      hip: const Offset(48, 71),
-      feet: (const Offset(28, 90), const Offset(67, 92)),
-      hands: _both(51, 72),
-    ),
-  ),
-  Move.pushUp: _Figure(
-    _Pose(
-      neck: const Offset(72, 62),
-      hip: const Offset(48, 73),
-      feet: _both(9, 90),
-      hands: _both(73, 90),
-    ),
-    _Pose(
-      neck: const Offset(74, 80),
-      hip: const Offset(50, 85),
-      feet: _both(9, 90),
-      hands: _both(73, 91),
-    ),
-    elbow: const Offset(-1, -1),
-  ),
-  Move.plank: _Figure(
-    _Pose(
-      neck: const Offset(70, 76),
-      hip: const Offset(45, 82),
-      feet: _both(3, 90),
-      hands: _both(84, 90),
-    ),
-    _Pose(
-      neck: const Offset(70, 75),
-      hip: const Offset(45, 79),
-      feet: _both(3, 90),
-      hands: _both(84, 90),
-    ),
-    elbow: const Offset(-1, 1),
-  ),
-  Move.benchPress: _Figure(
-    _Pose(
-      neck: const Offset(30, 66),
-      hip: const Offset(56, 68),
-      feet: _both(76, 92),
-      hands: _both(33, 39),
-    ),
-    _Pose(
-      neck: const Offset(30, 66),
-      hip: const Offset(56, 68),
-      feet: _both(76, 92),
-      hands: _both(36, 58),
-    ),
-    held: _Held.bar,
-    bench: const Rect.fromLTRB(16, 72, 62, 77),
-  ),
-  Move.row: _Figure(
-    _Pose(
-      neck: const Offset(65, 45),
-      hip: const Offset(41, 54),
-      feet: _standing.feet,
-      hands: _both(66, 72),
-    ),
-    _Pose(
-      neck: const Offset(65, 45),
-      hip: const Offset(41, 54),
-      feet: _standing.feet,
-      hands: _both(57, 57),
-    ),
-    elbow: const Offset(-1, -1),
-    held: _Held.dumbbell,
-  ),
-  Move.pulldown: _Figure(
-    _Pose(
-      neck: const Offset(46, 46),
-      hip: const Offset(44, 72),
-      feet: _both(62, 92),
-      hands: _both(55, 20),
-    ),
-    _Pose(
-      neck: const Offset(44, 46),
-      hip: const Offset(44, 72),
-      feet: _both(62, 92),
-      hands: _both(57, 43),
-    ),
-    held: _Held.cable,
-    bench: const Rect.fromLTRB(32, 76, 56, 81),
-  ),
-  Move.overheadPress: _Figure(
-    _Pose(
-      neck: _standing.neck,
-      hip: _standing.hip,
-      feet: _standing.feet,
-      hands: _both(61, 24),
-    ),
-    _Pose(
-      neck: _standing.neck,
-      hip: _standing.hip,
-      feet: _standing.feet,
-      hands: _both(56, 0),
-    ),
-    elbow: const Offset(1, 1),
-    held: _Held.dumbbell,
-  ),
-  Move.curl: _Figure(
-    _standing,
-    _Pose(
-      neck: _standing.neck,
-      hip: _standing.hip,
-      feet: _standing.feet,
-      hands: _both(62, 32),
-    ),
-    held: _Held.dumbbell,
-  ),
-  Move.sitUp: _Figure(
-    _Pose(
-      neck: const Offset(24, 86),
-      hip: const Offset(50, 88),
-      feet: _both(78, 92),
-      hands: _both(18, 79),
-    ),
-    _Pose(
-      neck: const Offset(37, 66),
-      hip: const Offset(50, 88),
-      feet: _both(78, 92),
-      hands: _both(36, 56),
-    ),
-    elbow: const Offset(1, -1),
-  ),
-};
-
 class _FigurePainter extends CustomPainter {
   _FigurePainter(this.figure, this.t, this.color) : super(repaint: t);
 
-  final _Figure figure;
+  final Figure figure;
   final Animation<double> t;
   final Color color;
 
@@ -332,7 +109,7 @@ class _FigurePainter extends CustomPainter {
     canvas.translate(4, 6);
     canvas.scale(.92);
 
-    final p = _Pose.lerp(figure.start, figure.end, t.value);
+    final p = Pose.lerp(figure.start, figure.end, t.value);
     Paint stroke(Color c, double width) => Paint()
       ..color = c
       ..style = PaintingStyle.stroke
@@ -344,15 +121,29 @@ class _FigurePainter extends CustomPainter {
     final kit = stroke(const Color(0xFF8A9099), 4);
 
     canvas.drawLine(const Offset(2, 97), const Offset(98, 97), stroke(line, 3));
-    if (figure.bench case final bench?) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(bench, const Radius.circular(2)),
-        Paint()..color = kit.color,
-      );
-      canvas.drawLine(bench.bottomCenter, Offset(bench.center.dx, 95), kit);
+    for (final (from, to) in figure.props) {
+      canvas.drawLine(from, to, kit);
     }
-    if (figure.held == _Held.cable) {
-      canvas.drawLine(p.hands.$2, Offset(p.hands.$2.dx, -4), stroke(line, 3));
+    final hands = [p.hands.$1, p.hands.$2];
+    for (final (i, from) in figure.cables.reversed.indexed) {
+      canvas.drawLine(from, hands[1 - i], stroke(line, 3));
+    }
+    if (figure.held == Held.rope) {
+      // The rope passes under the feet at the top of the jump.
+      final middle = Offset(50, 170 * t.value - 60);
+      canvas.drawPath(
+        Path()
+          ..moveTo(hands[0].dx, hands[0].dy)
+          ..quadraticBezierTo(middle.dx, middle.dy, hands[1].dx, hands[1].dy),
+        stroke(kit.color, 3),
+      );
+    }
+    if (figure.footplate) {
+      final foot = p.feet.$2;
+      final push = foot - p.hip;
+      final across = Offset(-push.dy, push.dx) / push.distance * 13;
+      final at = foot + push / push.distance * 5;
+      canvas.drawLine(at - across, at + across, kit);
     }
 
     void limb(Offset from, Offset to, double length, Offset bend, Paint paint) {
@@ -377,9 +168,15 @@ class _FigurePainter extends CustomPainter {
       front ? left : figure.elbow,
       front ? near : far,
     );
-    limb(p.hip, p.feet.$1, _leg, front ? left : right, front ? near : far);
+    limb(
+      p.hip,
+      p.feet.$1,
+      _leg,
+      front ? left : figure.knee,
+      front ? near : far,
+    );
     canvas.drawLine(p.neck, p.hip, stroke(color, 9));
-    limb(p.hip, p.feet.$2, _leg, right, near);
+    limb(p.hip, p.feet.$2, _leg, front ? right : figure.knee, near);
 
     final up = p.neck - p.hip;
     canvas.drawCircle(
@@ -388,27 +185,43 @@ class _FigurePainter extends CustomPainter {
       Paint()..color = color,
     );
 
-    final hand = p.hands.$2;
+    for (final hand in front ? hands : [p.hands.$2]) {
+      _drawHeld(canvas, hand, kit, stroke);
+    }
+    limb(shoulder, p.hands.$2, _arm, front ? right : figure.elbow, near);
+  }
+
+  void _drawHeld(
+    Canvas canvas,
+    Offset hand,
+    Paint kit,
+    Paint Function(Color, double) stroke,
+  ) {
     switch (figure.held) {
-      case _Held.bar:
+      case Held.bar:
         // A bar seen from its end is the plate on it.
         canvas.drawCircle(hand, 9, Paint()..color = kit.color);
         canvas.drawCircle(hand, 2.5, Paint()..color = Colors.white);
-      case _Held.dumbbell:
+      case Held.dumbbell:
         canvas.drawLine(
           hand - const Offset(5, 0),
           hand + const Offset(5, 0),
           stroke(kit.color, 8)..strokeCap = StrokeCap.butt,
         );
-      case _Held.cable:
+      case Held.kettlebell:
+        canvas.drawCircle(
+          hand + const Offset(0, 6),
+          7,
+          Paint()..color = kit.color,
+        );
+      case Held.handle:
         canvas.drawLine(
-          hand - const Offset(8, 0),
-          hand + const Offset(8, 0),
+          hand - const Offset(5, 0),
+          hand + const Offset(5, 0),
           kit,
         );
-      case _Held.nothing:
+      case Held.nothing || Held.rope:
     }
-    limb(shoulder, hand, _arm, front ? right : figure.elbow, near);
   }
 
   @override
