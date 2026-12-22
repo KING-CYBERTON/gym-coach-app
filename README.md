@@ -123,6 +123,23 @@ your Paybill.
 **Changing the price:** run the same command again, or edit
 `functions/.env.gym-coach-dd1c5` and run `npm run deploy` in `functions`.
 
+## Alerts when a plan changes
+
+`alerts/` sends a message to a client's phone when their instructor changes
+their workouts, at most once every 30 minutes. It is separate from the monthly
+fee, so it can be switched on first. Reminders on workout days need none of
+this: the phone keeps them itself.
+
+With the Blaze plan active, in `alerts`:
+
+```
+npm ci
+npx firebase login
+npm run deploy
+```
+
+This also publishes `firestore.rules`.
+
 ## Deleting an account
 
 `accounts/` deletes a login and its data, from the app's account menu or from
@@ -157,6 +174,7 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
 | `firestore.rules` | Who can open and change what |
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
+| `alerts/` | The message to a client when their plan changes |
 | `accounts/` | Deleting a login and its data |
 | `billing-site/` | The website: paying the monthly fee, the privacy policy, and deleting an account |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |

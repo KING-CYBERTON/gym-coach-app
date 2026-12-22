@@ -1,0 +1,20 @@
+{
+  "name": "gym-coach-alerts",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": "24"
+  },
+  "scripts": {
+    "test": "firebase --project demo-gym-coach --config ../firebase.json emulators:exec --only firestore \"node --test test/*.test.js\"",
+    "deploy": "firebase --project gym-coach-dd1c5 --config ../firebase.json deploy --only functions:alerts,firestore:rules"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.7.0",
+    "firebase-functions": "^7.4.1"
+  },
+  "devDependencies": {
+    "firebase-tools": "^16.0.1"
+  }
+}

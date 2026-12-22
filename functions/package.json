@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node test/secrets.js && firebase --project demo-gym-coach --config ../firebase.json emulators:exec --only functions:payments,firestore,auth \"node --test test/*.test.js\"",
-    "deploy": "firebase --project gym-coach-dd1c5 --config ../firebase.json deploy --only functions:payments,functions:accounts,hosting,firestore:rules,storage",
+    "deploy": "firebase --project gym-coach-dd1c5 --config ../firebase.json deploy --only functions:payments,functions:accounts,functions:alerts,hosting,firestore:rules,storage",
     "connect": "node connect.js",
     "setup": "bash setup.sh"
   },

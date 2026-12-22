@@ -8,6 +8,11 @@
       "ignore": ["node_modules", "test", "connect.js", "setup.sh", ".secret.local", "*.log"]
     },
     {
+      "codebase": "alerts",
+      "source": "alerts",
+      "ignore": ["node_modules", "test", "*.log"]
+    },
+    {
       "codebase": "accounts",
       "source": "accounts",
       "ignore": ["node_modules", "test", "*.log"]

@@ -39,6 +39,7 @@ ask() { # question, pattern
 npm ci --no-audit --no-fund
 # Deployed together, because both groups and the website share one project.
 npm ci --no-audit --no-fund --prefix ../accounts
+npm ci --no-audit --no-fund --prefix ../alerts
 npx firebase login --no-localhost
 
 price=$(ask "Monthly price in shillings, for example 1500" '[1-9][0-9]{0,5}')
