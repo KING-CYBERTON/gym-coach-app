@@ -40,8 +40,9 @@ flutter pub get
 flutter run --dart-define=TRIAL=true
 ```
 
-Before committing: `flutter analyze`, `flutter test`, and `npm test` in
-`rules_test` when `firestore.rules` changed (needs Node and Java 25).
+Before committing: `flutter analyze`, `flutter test`, `npm test` in
+`rules_test` when `firestore.rules` changed, and `npm test` in `functions` when
+the payment code changed (both need Node and Java 25).
 
 ## Firebase
 
@@ -57,6 +58,70 @@ account keys and M-Pesa keys are, and must never be committed.
 To work without touching real data, run
 `firebase emulators:start --only auth,firestore` and
 `flutter run --dart-define=EMULATOR=localhost`.
+
+## The monthly fee, by M-Pesa
+
+A gym pays outside the app, because Google Play doesn't let the app sell its own
+use. There are two ways:
+
+- **The billing website**, <https://gym-coach-dd1c5.web.app>. The instructor
+  logs in with their app login and taps Pay with M-Pesa, and the PIN prompt
+  comes to their phone. The code is in `billing-site/`.
+- **The Paybill**, from the M-Pesa menu, with the gym's own six-digit account
+  number.
+
+1. Safaricom reports the payment to the `paymentIn` function.
+2. The function matches the account number and adds a month to that gym.
+3. The instructor's app sees the new date straight away.
+
+- A new gym starts with 30 free days.
+- After the due date there are 3 more days. Then the gym locks: the instructor
+  sees only the payment status, and clients see only the name of today's
+  workout. The security rules enforce it. Nothing is deleted, and everything
+  opens again when the payment arrives.
+- Paying less than a month's fee is kept until it adds up to a month. Paying
+  for several months at once works.
+- A payment with a wrong account number is kept in `payments` with no gym. The
+  instructor can use it by entering its M-Pesa code.
+- A Till has no account numbers, so with a Till every payment needs its code
+  entered. Use a Paybill if you can.
+- Every 6 hours `findMissedPayments` asks Safaricom for the last 47 hours of
+  payments and adds any that were never reported.
+- Safaricom doesn't tell us about a reversed payment. To take one back, open it
+  under `payments` in the Firebase console and add `reversed` = `true`
+  (boolean). The gym loses what that payment gave it.
+
+### Switching it on
+
+Test payments run from the `development` branch and real ones from `main`. With
+the Blaze plan active, run this in Google Cloud Shell:
+
+```
+git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coach-test
+bash gym-coach-test/functions/setup.sh sandbox
+```
+
+It asks for the monthly price, the Paybill, a phone number and the three keys
+(consumer key, consumer secret and passkey) from the app you create on the
+[Daraja portal](https://developer.safaricom.co.ke). It then puts the payment
+and account deletion functions, the website and both sets of security rules live. For test payments the
+Paybill is 174379.
+
+A gym's free days start when its instructor first opens the app or the website
+after this, so don't leave test money on for longer than that.
+
+There is one Firebase project, so test payments also count on the gyms people
+really use. Before going live, check the dates under `billing` in the Firebase
+console.
+
+**Going live:** in a copy of `main`, run `bash functions/setup.sh production`
+with your own Paybill and live keys. Safaricom accepts the live address once:
+changing it later means deleting it first on the Daraja portal. Looking up
+missed payments may first need Safaricom to allow the Pull Transactions API for
+your Paybill.
+
+**Changing the price:** run the same command again, or edit
+`functions/.env.gym-coach-dd1c5` and run `npm run deploy` in `functions`.
 
 ## Deleting an account
 
@@ -91,7 +156,8 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `lib/repository.dart` | Where data is saved, with the on-device trial |
 | `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
 | `firestore.rules` | Who can open and change what |
+| `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
 | `accounts/` | Deleting a login and its data |
-| `billing-site/` | The website: privacy policy, and deleting an account |
+| `billing-site/` | The website: paying the monthly fee, the privacy policy, and deleting an account |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

@@ -1,0 +1,490 @@
+// Runs the functions against local copies of Firebase, with made-up calls in
+// the shape Safaricom sends. Needs Java. Run `npm test`.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { after, before, beforeEach, test } from 'node:test';
+import { initializeApp } from 'firebase-admin/app';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import {
+  addMonths, applyPayment, Billing, cleanPhone, findMissed, readPayment, removePayment,
+  shillingsDue,
+} from '../billing.js';
+import { Daraja } from '../daraja.js';
+import { todaysWorkoutName } from '../workout.js';
+
+const PROJECT = 'demo-gym-coach';
+const DAY = 86400000;
+const functions = `http://127.0.0.1:5001/${PROJECT}/africa-south1`;
+const auth = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts`;
+
+initializeApp({ projectId: PROJECT });
+const db = getFirestore();
+
+let coach;
+// Background functions from the last test can still be holding a record, and
+// then the emulator doesn't clear everything.
+async function emptyDatabase() {
+  for (let i = 0; i < 20; i++) {
+    await fetch(
+      `http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`,
+      { method: 'DELETE' },
+    );
+    if ((await db.listCollections()).length === 0) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail('the database could not be cleared');
+}
+
+beforeEach(async () => {
+  await emptyDatabase();
+  coach = await signUp();
+  await db.doc(`users/${coach.uid}`).set({ gymId: coach.uid, clientId: null });
+});
+
+let people = 0;
+async function signUp() {
+  const res = await fetch(`${auth}:signUp?key=any`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: `p${process.pid}-${people++}@example.com`, password: 'long-enough', returnSecureToken: true,
+    }),
+  });
+  const { localId, idToken } = await res.json();
+  return { uid: localId, idToken };
+}
+
+const call = async (name, who, data) => (await callFor(name, who, data)).error?.status ?? 'OK';
+async function callFor(name, who, data = {}) {
+  const res = await fetch(`${functions}/${name}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(who && { Authorization: `Bearer ${who.idToken}` }),
+    },
+    body: JSON.stringify({ data }),
+  });
+  return res.json();
+}
+
+const safaricom = (fields = {}) => ({
+  TransactionType: 'Pay Bill',
+  TransID: 'TLM0000001',
+  TransTime: '20261222180000',
+  TransAmount: '1500.00',
+  BusinessShortCode: '600000',
+  BillRefNumber: '',
+  InvoiceNumber: '',
+  OrgAccountBalance: '9000.00',
+  ThirdPartyTransID: '',
+  MSISDN: '2547*****126',
+  FirstName: 'JANE',
+  MiddleName: '',
+  LastName: 'DOE',
+  ...fields,
+});
+const send = (fields, { step = 'confirm', token = 'test-token' } = {}) =>
+  fetch(`${functions}/paymentIn/${token}/${step}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(safaricom(fields)),
+  });
+const gym = async (who = coach) => (await db.doc(`billing/${who.uid}`).get()).data();
+const days = (a, b) => Math.round((b.toMillis() - a.toMillis()) / DAY);
+
+test('a new gym gets one account number and its free days', async () => {
+  assert.equal(await call('openBilling', coach), 'OK');
+  const first = await gym();
+  assert.match(first.account, /^\d{6}$/);
+  assert.equal(Math.round((first.paidUntil.toMillis() - Date.now()) / DAY), 30);
+  assert.equal(days(first.paidUntil, first.locksAt), 3);
+  assert.equal(await call('openBilling', coach), 'OK');
+  assert.deepEqual(await gym(), first);
+});
+
+test('only an instructor gets an account number', async () => {
+  assert.equal(await call('openBilling', null), 'UNAUTHENTICATED');
+  const client = await signUp();
+  await db.doc(`users/${client.uid}`).set({ gymId: coach.uid, clientId: 'c1' });
+  assert.equal(await call('openBilling', client), 'PERMISSION_DENIED');
+  assert.equal(await call('claimPayment', client, { code: 'TLM0000001' }), 'PERMISSION_DENIED');
+});
+
+test('a payment adds a month, once, however often it is reported', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  const typed = `${before.account.slice(0, 3)} ${before.account.slice(3)}`;
+  const answers = await Promise.all([1, 2, 3].map(() => send({ BillRefNumber: typed })));
+  for (const res of answers) {
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).ResultCode, 0);
+  }
+  const after = await gym();
+  assert.equal(after.paidUntil.toMillis(), addMonths(before.paidUntil.toDate(), 1).getTime());
+  assert.equal(after.creditCents, 0);
+  assert.equal(after.lastPayment.code, 'TLM0000001');
+  assert.equal(after.lastPayment.at.toDate().toISOString(), '2026-12-22T15:00:00.000Z');
+});
+
+test('part payments wait until they make up a month', async () => {
+  await call('openBilling', coach);
+  const { account, paidUntil } = await gym();
+  await send({ BillRefNumber: account, TransID: 'TLM0000001', TransAmount: '1000.00' });
+  assert.equal((await gym()).creditCents, 100000);
+  assert.deepEqual((await gym()).paidUntil, paidUntil);
+  await send({ BillRefNumber: account, TransID: 'TLM0000002', TransAmount: '600' });
+  assert.equal((await gym()).creditCents, 10000);
+  assert.ok((await gym()).paidUntil > paidUntil);
+});
+
+test('nobody else can report a payment', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  assert.equal((await send({ BillRefNumber: before.account }, { token: 'guess' })).status, 404);
+  assert.equal((await fetch(`${functions}/paymentIn/test-token/confirm`)).status, 404);
+  assert.equal((await send({ TransAmount: '-5', BillRefNumber: before.account })).status, 400);
+  assert.equal((await send({ TransID: '../../x', BillRefNumber: before.account })).status, 400);
+  assert.deepEqual(await gym(), before);
+  assert.equal((await db.collection('payments').get()).size, 0);
+});
+
+test('a payment with a wrong account number is kept and can be claimed once', async () => {
+  const rival = await signUp();
+  await db.doc(`users/${rival.uid}`).set({ gymId: rival.uid, clientId: null });
+  await call('openBilling', coach);
+  await call('openBilling', rival);
+  const before = await gym();
+  assert.equal((await send({ BillRefNumber: 'John gym' })).status, 200);
+  assert.equal((await db.doc('payments/TLM0000001').get()).data().gymId, null);
+  assert.equal(await call('claimPayment', coach, { code: ' tlm0000001 ' }), 'OK');
+  assert.ok((await gym()).paidUntil > before.paidUntil);
+  assert.equal(await call('claimPayment', rival, { code: 'TLM0000001' }), 'NOT_FOUND');
+  assert.equal(await call('claimPayment', coach, { code: 'x' }), 'INVALID_ARGUMENT');
+});
+
+test('guessing codes stops after five tries', async () => {
+  await call('openBilling', coach);
+  await send({ BillRefNumber: 'nobody' });
+  for (let i = 0; i < 5; i++) {
+    assert.equal(await call('claimPayment', coach, { code: `GUESS0000${i}` }), 'NOT_FOUND');
+  }
+  assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'RESOURCE_EXHAUSTED');
+});
+
+test('Safaricom can check an account number first', async () => {
+  await call('openBilling', coach);
+  const ask = async (BillRefNumber) =>
+    (await (await send({ BillRefNumber }, { step: 'check' })).json()).ResultCode;
+  assert.equal(await ask((await gym()).account), '0');
+  assert.equal(await ask('12'), 'C2B00012');
+  assert.equal(await ask(''), 'C2B00012');
+});
+
+test('months follow the Nairobi calendar', () => {
+  const add = (iso, n) => addMonths(new Date(iso), n).toISOString();
+  assert.equal(add('2027-01-31T12:00:00+03:00', 1), '2027-02-28T09:00:00.000Z');
+  assert.equal(add('2026-12-22T12:00:00+03:00', 1), '2027-01-22T09:00:00.000Z');
+  // Already the 1st in Nairobi, still the 31st in UTC.
+  assert.equal(add('2027-02-01T01:00:00+03:00', 1), '2027-02-28T22:00:00.000Z');
+});
+
+test('paying late counts from the due date, or from today once locked', () => {
+  const at = (d) => new Date(`${d}T12:00:00+03:00`);
+  const due = { creditCents: 0, paidUntil: at('2027-01-10'), locksAt: at('2027-01-13') };
+  const paidOn = (d, cents = 150000) => applyPayment(due, cents, 150000, at(d)).paidUntil;
+  assert.deepEqual(paidOn('2027-01-05'), at('2027-02-10'));
+  assert.deepEqual(paidOn('2027-01-12'), at('2027-02-10'));
+  assert.deepEqual(paidOn('2027-01-20'), at('2027-02-20'));
+  assert.deepEqual(paidOn('2027-01-05', 450000), at('2027-04-10'));
+});
+
+test('a price of nothing is refused', () => {
+  assert.throws(() => new Billing(db, { monthlyCents: 0, freeDays: 30 }));
+  assert.equal(readPayment(undefined), null);
+});
+
+// The copy is made in the background.
+async function lockCopied(who, expected) {
+  for (let i = 0; i < 50; i++) {
+    const at = (await db.doc(`users/${who.uid}`).get()).data().gymLocksAt;
+    if (at?.isEqual(expected)) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.fail('the lock date was not copied');
+}
+
+test('every login knows when its gym locks, and a payment moves it', async () => {
+  const amy = await signUp();
+  const login = { gymId: coach.uid, clientId: 'amy', inviteCode: 'AMYAMYAA' };
+  await db.doc(`users/${amy.uid}`).set(login);
+  await call('openBilling', coach);
+  const first = await gym();
+  await Promise.all([coach, amy].map((who) => lockCopied(who, first.locksAt)));
+
+  const ben = await signUp();
+  await db.doc(`users/${ben.uid}`).set({ ...login, clientId: 'ben' });
+  await lockCopied(ben, first.locksAt);
+
+  await send({ BillRefNumber: first.account });
+  const paid = (await gym()).locksAt;
+  assert.ok(paid > first.locksAt);
+  await Promise.all([coach, amy, ben].map((who) => lockCopied(who, paid)));
+  assert.deepEqual((await db.doc(`users/${amy.uid}`).get()).data(), { ...login, gymLocksAt: paid });
+});
+
+test('a client can get the name of today\'s workout and nothing more', async () => {
+  const g = db.doc(`gyms/${coach.uid}`);
+  const items = [{ id: 'i', exerciseId: 'squat' }];
+  await g.collection('clients').doc('amy').set({ planId: 'p' });
+  await g.collection('plans').doc('p').set({
+    days: [{ name: 'Legs', items }, { name: 'Empty', items: [] }, { name: 'Arms', items }],
+  });
+  const now = new Date('2026-12-22T09:00:00Z');
+  const name = (client = 'amy') => todaysWorkoutName(db, coach.uid, client, now);
+  const did = (id, startedAt, dayIndex, dayName, done) => g.collection('workouts').doc(id).set({
+    clientId: 'amy', planId: 'p', startedAt, dayIndex, dayName, items: [{ done }],
+  });
+
+  assert.equal(await name(), 'Legs');
+  assert.equal(await name('nobody'), null);
+  await did('w1', '2026-12-18T09:00:00.000Z', 0, 'Legs', 2);
+  assert.equal(await name(), 'Arms');
+  // Checked in but did nothing, so that day is still to do.
+  await did('w2', '2026-12-20T09:00:00.000Z', 1, 'Arms', 0);
+  assert.equal(await name(), 'Arms');
+  // Already on today's: 22 December in Nairobi, still the 21st in UTC.
+  await did('w3', '2026-12-21T22:00:00.000Z', 1, 'Arms', 3);
+  assert.equal(await name(), 'Arms');
+
+  const amy = await signUp();
+  await db.doc(`users/${amy.uid}`).set({ gymId: coach.uid, clientId: 'amy' });
+  assert.equal(await call('todaysWorkout', amy), 'OK');
+  assert.equal(await call('todaysWorkout', coach), 'PERMISSION_DENIED');
+  assert.equal(await call('todaysWorkout', null), 'UNAUTHENTICATED');
+});
+
+const daysOn = (d) => new Date(`${d}T12:00:00+03:00`);
+
+test('payments Safaricom never reported are found, once', async () => {
+  await call('openBilling', coach);
+  const { account, paidUntil } = await gym();
+  await send({ BillRefNumber: account, TransID: 'TLM0000001' });
+  const row = (transactionId, billreference) => ({
+    transactionId, billreference, amount: '1500.00', trxDate: '2026-12-22T10:13:00Z',
+    msisdn: 254700000000, transactiontype: 'c2b-pay-bill-debit',
+  });
+  const pages = {
+    0: { ResponseCode: '1000', Response: [[row('TLM0000001', account), row('TLM0000002', account)]] },
+    2: { ResponseCode: '1000', Response: [[row('TLM0000003', 'typo')]] },
+    3: { ResponseCode: '1001', Response: [] },
+  };
+  const asked = [];
+  const daraja = new Daraja({
+    where: 'sandbox', key: 'k', secret: 's',
+    fetch: async (url, options) => {
+      if (url.includes('/oauth/')) return new Response('{"access_token":"t"}');
+      const body = JSON.parse(options.body);
+      asked.push(body);
+      return new Response(JSON.stringify(pages[body.OffSetValue]));
+    },
+  });
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
+  const now = new Date('2026-12-22T15:00:00Z');
+  assert.deepEqual(await findMissed(daraja, billing, '600000', now),
+    { codes: ['TLM0000002', 'TLM0000003'], unread: 0 });
+  assert.equal(asked[0].StartDate, '2026-12-20 19:00:00');
+  assert.equal(asked[0].EndDate, '2026-12-22 18:00:00');
+  assert.deepEqual(await findMissed(daraja, billing, '600000', now), { codes: [], unread: 0 });
+  const twoMonths = addMonths(addMonths(paidUntil.toDate(), 1), 1);
+  assert.equal((await gym()).paidUntil.toMillis(), twoMonths.getTime());
+});
+
+test('an answer that can\'t be read is a failure, not an empty list', async () => {
+  const daraja = (answer) => new Daraja({
+    where: 'sandbox', key: 'k', secret: 's',
+    fetch: async (url) => new Response(url.includes('/oauth/') ? '{}' : JSON.stringify(answer)),
+  });
+  const look = (answer) => daraja(answer).paymentsBetween('600000', new Date(), new Date());
+  await assert.rejects(look({ ResponseCode: '1000', Data: [{}] }));
+  await assert.rejects(look({ ResponseCode: '500' }));
+  assert.deepEqual(await look({ ResponseCode: '1001' }), []);
+});
+
+test('a reversed payment is taken back, once', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  await send({ BillRefNumber: before.account, TransAmount: '1600' });
+  const payment = db.doc('payments/TLM0000001');
+  await payment.update({ reversed: true });
+  for (let i = 0; i < 50 && !(await payment.get()).data().takenBackAt; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok((await payment.get()).data().takenBackAt);
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
+  assert.equal(await billing.takeBack('TLM0000001'), false);
+  const after = await gym();
+  assert.equal(after.creditCents, 0);
+  assert.equal(after.lastPayment, null);
+  assert.equal(after.paidUntil.toMillis(),
+    addMonths(addMonths(before.paidUntil.toDate(), 1), -1).getTime());
+});
+
+test('a reversed payment nobody used cannot be claimed', async () => {
+  await call('openBilling', coach);
+  await send({ BillRefNumber: 'typo' });
+  await db.doc('payments/TLM0000001').update({ reversed: true });
+  assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'NOT_FOUND');
+});
+
+test('a payment from a gym that has gone can still be marked as reversed', async () => {
+  // A code of its own, so the last test's background function can't get to it first.
+  await db.doc('payments/TLM0000777').set({ gymId: 'gone', cents: 150000, monthlyCents: 150000, reversed: true });
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
+  assert.equal(await billing.takeBack('TLM0000777'), true);
+  assert.equal((await db.doc('billing/gone').get()).exists, false);
+});
+
+test('taking back a part payment only takes a month when it has to', () => {
+  const due = { creditCents: 60000, paidUntil: daysOn('2027-03-10'), locksAt: daysOn('2027-03-13') };
+  assert.deepEqual(removePayment(due, 50000, 150000), { ...due, creditCents: 10000 });
+  assert.deepEqual(removePayment(due, 100000, 150000), {
+    creditCents: 110000, paidUntil: daysOn('2027-02-10'), locksAt: daysOn('2027-02-13'),
+  });
+});
+
+test('the last 12 payments are listed, newest first', async () => {
+  await call('openBilling', coach);
+  const { account, recentPayments } = await gym();
+  assert.deepEqual(recentPayments, []);
+  const code = (n) => `TLM00000${String(n).padStart(2, '0')}`;
+  const pay = (n, fields) => send({
+    BillRefNumber: account, TransID: code(n), TransAmount: '100',
+    TransTime: `202612${String(n).padStart(2, '0')}180000`, ...fields,
+  });
+  await pay(3);
+  await pay(1);
+  // Claimed after a later payment, but listed by when it was paid.
+  await pay(2, { BillRefNumber: 'typo' });
+  assert.equal(await call('claimPayment', coach, { code: code(2) }), 'OK');
+  const listed = async () => (await gym()).recentPayments.map((p) => p.code);
+  assert.deepEqual(await listed(), [3, 2, 1].map(code));
+  const [first] = (await gym()).recentPayments;
+  assert.equal(first.cents, 10000);
+  assert.equal(first.at.toDate().toISOString(), '2026-12-03T15:00:00.000Z');
+
+  for (let n = 4; n <= 13; n++) await pay(n);
+  assert.deepEqual(await listed(), [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map(code));
+
+  await db.doc(`payments/${code(5)}`).update({ reversed: true });
+  await new Billing(db, { monthlyCents: 150000, freeDays: 30 }).takeBack(code(5));
+  assert.deepEqual(await listed(), [13, 12, 11, 10, 9, 8, 7, 6, 4, 3, 2].map(code));
+});
+
+test('a gym opened before payments were listed can still pay', async () => {
+  await call('openBilling', coach);
+  const { account } = await gym();
+  await db.doc(`billing/${coach.uid}`).update({ recentPayments: FieldValue.delete() });
+  await send({ BillRefNumber: account });
+  assert.deepEqual((await gym()).recentPayments, [(await gym()).lastPayment]);
+});
+
+// Stands in for Safaricom at DARAJA_HOST and keeps the prompts it is asked for.
+const asked = [];
+let promptAnswer = { ResponseCode: '0' };
+const safaricomServer = createServer(async (req, res) => {
+  let body = '';
+  for await (const part of req) body += part;
+  if (req.url.includes('/stkpush/')) asked.push(JSON.parse(body));
+  res.end(JSON.stringify(req.url.includes('/oauth/') ? { access_token: 't' } : promptAnswer));
+});
+before(() => new Promise((r) => safaricomServer.listen(5999, '127.0.0.1', r)));
+after(() => safaricomServer.close());
+
+const promptResult = (id, ResultCode, Item) => fetch(`${functions}/paymentIn/test-token/prompt/${id}`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    Body: {
+      stkCallback: {
+        MerchantRequestID: 'm', CheckoutRequestID: 'c', ResultCode, ResultDesc: '',
+        ...(Item && { CallbackMetadata: { Item } }),
+      },
+    },
+  }),
+});
+const paidItems = [
+  { Name: 'Amount', Value: 1500 },
+  { Name: 'MpesaReceiptNumber', Value: 'TLM0000001' },
+  { Name: 'TransactionDate', Value: 20261222180000 },
+  { Name: 'PhoneNumber', Value: 254712345678 },
+];
+const prompt = async (id) => (await db.doc(`prompts/${id}`).get()).data();
+const skipTheWait = () => db.doc(`billing/${coach.uid}`).update({ 'prompts.at': new Date(0) });
+
+test('the website asks for a PIN, and the payment counts once', async () => {
+  const { result: price } = await callFor('openBilling', coach);
+  assert.deepEqual(price, { monthlyCents: 150000, paybill: '600000' });
+  const before = await gym();
+  asked.length = 0;
+  const { result: { id } } = await callFor('startPayment', coach, { phone: '0712 345 678' });
+  assert.equal((await prompt(id)).status, 'waiting');
+  const [sent] = asked;
+  assert.equal(sent.Amount, 1500);
+  assert.equal(sent.PartyA, '254712345678');
+  assert.equal(sent.AccountReference, before.account);
+  assert.equal(Buffer.from(sent.Password, 'base64').toString(), `600000passkey${sent.Timestamp}`);
+  assert.ok(sent.CallBackURL.endsWith(`/paymentIn/test-token/prompt/${id}`));
+
+  // Safaricom reports it both ways.
+  assert.equal((await promptResult(id, 0, paidItems)).status, 200);
+  assert.equal((await send({ BillRefNumber: before.account })).status, 200);
+  const after = await gym();
+  assert.equal(after.paidUntil.toMillis(), addMonths(before.paidUntil.toDate(), 1).getTime());
+  assert.equal(after.recentPayments.length, 1);
+  assert.equal((await prompt(id)).status, 'paid');
+  // A late failure doesn't undo it.
+  await promptResult(id, 1032);
+  assert.equal((await prompt(id)).status, 'paid');
+});
+
+test('a prompt that is not paid says why and changes nothing', async () => {
+  await call('openBilling', coach);
+  const { paidUntil } = await gym();
+  for (const [code, reason] of [[1032, 'cancelled'], ['1', 'lowBalance'], [9999, 'failed']]) {
+    const { result: { id } } = await callFor('startPayment', coach, { phone: '0712345678' });
+    assert.equal((await promptResult(id, code)).status, 200);
+    const { status, reason: given } = await prompt(id);
+    assert.deepEqual([status, given], ['failed', reason]);
+    await skipTheWait();
+  }
+  assert.equal((await promptResult('zz', 0, paidItems)).status, 404);
+  assert.equal((await promptResult('0'.repeat(24), 0, paidItems)).status, 200);
+  assert.deepEqual((await gym()).paidUntil, paidUntil);
+
+  promptAnswer = { ResponseCode: '1' };
+  assert.equal(await call('startPayment', coach, { phone: '0712345678' }), 'UNAVAILABLE');
+  promptAnswer = { ResponseCode: '0' };
+});
+
+test('prompts are limited, and only for instructors', async () => {
+  await call('openBilling', coach);
+  const ask = (who, phone = '0712345678') => call('startPayment', who, { phone });
+  assert.equal(await ask(null), 'UNAUTHENTICATED');
+  assert.equal(await ask(coach, '020 1234'), 'INVALID_ARGUMENT');
+  assert.equal(await ask(coach), 'OK');
+  assert.equal(await ask(coach), 'RESOURCE_EXHAUSTED');
+  await db.doc(`billing/${coach.uid}`).update({ 'prompts.count': 10 });
+  await skipTheWait();
+  assert.equal(await ask(coach), 'RESOURCE_EXHAUSTED');
+});
+
+test('phone numbers and amounts are worked out', () => {
+  for (const typed of ['0712345678', '+254 712 345 678', '712345678']) {
+    assert.equal(cleanPhone(typed), '254712345678');
+  }
+  assert.equal(cleanPhone('0110 123 456'), '254110123456');
+  assert.equal(cleanPhone('0612345678'), null);
+  assert.equal(shillingsDue(150000, 0), 1500);
+  assert.equal(shillingsDue(150000, 49950), 1001);
+  assert.equal(shillingsDue(150000, 200000), 1);
+});

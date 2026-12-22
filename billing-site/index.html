@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gym Coach billing</title>
+  <meta name="description" content="Pay your Gym Coach monthly fee and see past payments.">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="billing.js"></script>
+</head>
+<body>
+  <header>
+    <p class="brand">Gym Coach</p>
+    <button id="logout" class="quiet" hidden>Log out</button>
+  </header>
+
+  <main>
+    <p id="loading" role="status">Loading…</p>
+    <noscript><p>This page needs JavaScript.</p></noscript>
+
+    <section id="login" hidden>
+      <h1>Pay your monthly fee</h1>
+      <p>Log in with the email and password you use in the Gym Coach app as an instructor.</p>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button type="submit">Log in</button>
+        <button type="button" id="forgot" class="quiet">Forgot password?</button>
+        <p id="login-note" class="note" role="status"></p>
+      </form>
+    </section>
+
+    <section id="problem" hidden>
+      <h1 id="problem-title"></h1>
+      <p id="problem-text"></p>
+      <button id="retry">Try again</button>
+    </section>
+
+    <div id="billing" hidden>
+      <section class="status">
+        <p id="gym"></p>
+        <h1><span id="due-label"></span> <span id="due" class="date"></span></h1>
+        <p id="due-note"></p>
+      </section>
+
+      <section class="card">
+        <h2>Pay with M-Pesa</h2>
+        <dl>
+          <div><dt>Monthly fee</dt><dd id="price"></dd></div>
+          <div id="credit-row"><dt>Already paid towards it</dt><dd id="credit"></dd></div>
+          <div class="total"><dt>To pay now</dt><dd id="amount"></dd></div>
+        </dl>
+        <form id="pay-form">
+          <label for="phone">M-Pesa phone number</label>
+          <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="0712 345 678" required>
+          <button id="pay" type="submit">Pay with M-Pesa</button>
+          <p id="pay-note" class="note" role="status"></p>
+        </form>
+        <details id="paybill">
+          <summary>Pay by Paybill instead</summary>
+          <p>In M-Pesa, choose Lipa na M-Pesa, then Pay Bill, and enter:</p>
+          <dl>
+            <div><dt>Business number</dt><dd id="paybill-number"></dd></div>
+            <div><dt>Account number</dt><dd id="account"></dd></div>
+          </dl>
+          <p>This page updates by itself when the payment arrives.</p>
+        </details>
+        <details>
+          <summary>Paid with a wrong account number?</summary>
+          <form id="claim-form">
+            <label for="code">Code from the M-Pesa message</label>
+            <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+            <button type="submit" class="second">Use this payment</button>
+            <p id="claim-note" class="note" role="status"></p>
+          </form>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2>Past payments</h2>
+        <p id="no-payments">No payments yet.</p>
+        <table id="payments">
+          <thead><tr><th>Date</th><th>M-Pesa code</th><th class="number">Amount</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2>Your gym's last 30 days</h2>
+        <p id="no-usage" hidden></p>
+        <dl id="usage">
+          <div><dt>Workouts done</dt><dd id="workouts">…</dd></div>
+          <div><dt>Clients who trained</dt><dd id="trained">…</dd></div>
+          <div><dt>Sets marked</dt><dd id="sets">…</dd></div>
+        </dl>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
