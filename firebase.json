@@ -11,10 +11,16 @@
       "codebase": "alerts",
       "source": "alerts",
       "ignore": ["node_modules", "test", "*.log"]
+    },
+    {
+      "codebase": "accounts",
+      "source": "accounts",
+      "ignore": ["node_modules", "test", "*.log"]
     }
   ],
   "hosting": {
     "public": "billing-site",
+    "cleanUrls": true,
     "headers": [
       {
         "source": "**",

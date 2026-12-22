@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../account.dart';
 import '../app.dart';
 import '../reminders.dart';
+import '../privacy.dart';
+import '../screens/delete_account_screen.dart';
 import '../screens/fee_screen.dart';
 import '../screens/reminders_screen.dart';
 
@@ -25,13 +27,13 @@ class AccountButton extends StatelessWidget {
     icon: const Icon(Icons.account_circle_outlined, size: 28),
     itemBuilder: (_) => [
       PopupMenuItem(enabled: false, child: Text(account.email)),
-      if (account.fee != null && !account.locked)
+      if ((account.profile?.isInstructor ?? false) && !account.locked)
         PopupMenuItem(
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(builder: (_) => const FeeScreen()),
+            MaterialPageRoute<void>(builder: (_) => const BillingScreen()),
           ),
-          child: const Text('Monthly fee'),
+          child: const Text('Billing'),
         ),
       if (RemindersScope.maybeOf(context) case final reminders?)
         PopupMenuItem(
@@ -43,6 +45,17 @@ class AccountButton extends StatelessWidget {
           ),
           child: const Text('Reminders'),
         ),
+      const PopupMenuItem(
+        onTap: openPrivacyPolicy,
+        child: Text('Privacy policy'),
+      ),
+      PopupMenuItem(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => DeleteAccountScreen(account)),
+        ),
+        child: const Text('Delete account'),
+      ),
       PopupMenuItem(onTap: account.signOut, child: const Text('Log out')),
     ],
   );

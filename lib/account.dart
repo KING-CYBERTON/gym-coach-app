@@ -34,11 +34,15 @@ class MonthlyFee {
       paidUntil = (j['paidUntil'] as Timestamp).toDate(),
       locksAt = (j['locksAt'] as Timestamp).toDate(),
       creditCents = j['creditCents'],
-      lastPayment = switch (j['lastPayment']) {
-        {'code': final String code, 'cents': final int cents, 'at': final at} =>
-          (code: code, cents: cents, at: (at as Timestamp).toDate()),
-        _ => null,
-      };
+      payments = [
+        // Only the last payment is there until the payment functions keep more.
+        for (final p in j['recentPayments'] ?? [?j['lastPayment']])
+          (
+            code: p['code'] as String,
+            cents: p['cents'] as int,
+            at: (p['at'] as Timestamp).toDate(),
+          ),
+      ];
 
   /// The number typed as the account when paying.
   final String account;
@@ -49,7 +53,9 @@ class MonthlyFee {
 
   /// Paid, but not enough for a month yet.
   final int creditCents;
-  final ({String code, int cents, DateTime at})? lastPayment;
+
+  /// The latest ones, newest first.
+  final List<({String code, int cents, DateTime at})> payments;
 }
 
 /// A problem to show to the person as it is written.
@@ -137,7 +143,9 @@ class Account extends ChangeNotifier {
           (doc) {
             // A role that is still being saved opens nothing yet: the security
             // rules only know about it once the server has it.
-            if (_savingRole || doc.metadata.hasPendingWrites) return;
+            if (_savingRole || _deleting || doc.metadata.hasPendingWrites) {
+              return;
+            }
             final data = doc.data();
             if (data != null) {
               final found = Profile(
@@ -158,6 +166,7 @@ class Account extends ChangeNotifier {
             }
           },
           onError: (_) {
+            if (_deleting) return;
             if (_auth.currentUser?.uid == user.uid) _set(AccountStatus.failed);
           },
         );
@@ -263,6 +272,40 @@ class Account extends ChangeNotifier {
       if (e is! TimeoutException) report('Logging out', e, s);
     }
     await _auth.signOut();
+  }
+
+  bool _deleting = false;
+
+  /// Deletes this login and its data, then logs out. An instructor's login takes
+  /// the whole gym with it. `accounts/` in Firebase does the work.
+  Future<void> delete(String password) async {
+    await _explain(() async {
+      final user = _auth.currentUser!;
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: user.email!, password: password),
+      );
+      // The function goes by when the password was last typed.
+      await user.getIdToken(true);
+    });
+    // The profile goes before the login does. Without this the app would ask
+    // the person to choose a role in between.
+    _deleting = true;
+    try {
+      await _functions
+          .httpsCallable(
+            'deleteAccount',
+            options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
+          )
+          .call<void>();
+      await signOut();
+    } on FirebaseFunctionsException catch (e, s) {
+      throw AccountProblem(switch (e.code) {
+        'unavailable' || 'deadline-exceeded' => _offline,
+        _ => _unexpected(e, s, 'Deleting an account'),
+      });
+    } finally {
+      _deleting = false;
+    }
   }
 
   Future<void> becomeInstructor(String gymName) => _explain(() {

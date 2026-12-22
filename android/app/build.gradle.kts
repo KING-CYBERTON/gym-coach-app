@@ -33,9 +33,12 @@ android {
 
     buildTypes {
         release {
-            // Test builds use the debug key. The Play Store needs a private
-            // key of its own, which must never be committed.
-            signingConfig = signingConfigs.getByName("debug")
+            // Test builds use the debug key. The bundle for Google Play leaves
+            // here unsigned, and `play/sign.sh` signs it with a private key
+            // that must never be committed.
+            signingConfig =
+                if (System.getenv("PLAY_BUNDLE") == "true") null
+                else signingConfigs.getByName("debug")
         }
     }
 }

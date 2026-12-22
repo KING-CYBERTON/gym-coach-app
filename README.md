@@ -18,7 +18,18 @@ live board. Each client sees only their own workout.
   signs up with it and sees only their own plan. Sets marked on one phone show
   on the other.
 
-The login screen also opens a trial with made-up clients, kept on the device.
+In development versions the login screen also opens a trial with made-up
+clients, kept on the device.
+
+## Branches
+
+- `development` is where new work goes and where it is tested. Every pull
+  request goes here first.
+- `main` is production: what goes to Google Play. It changes only by a pull
+  request from `development`, once the work there is approved.
+
+Each push to either one puts a new Android version on the Releases page, under
+`test-development` or `test-main`.
 
 ## Run it
 
@@ -26,7 +37,7 @@ Needs Flutter 3.50 or newer.
 
 ```
 flutter pub get
-flutter run
+flutter run --dart-define=TRIAL=true
 ```
 
 Before committing: `flutter analyze`, `flutter test`, `npm test` in
@@ -82,26 +93,32 @@ use. There are two ways:
 
 ### Switching it on
 
-With the Blaze plan active, run this in Google Cloud Shell from a copy of
-`main`:
+Test payments run from the `development` branch and real ones from `main`. With
+the Blaze plan active, run this in Google Cloud Shell:
 
 ```
-bash functions/setup.sh sandbox
+git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coach-test
+bash gym-coach-test/functions/setup.sh sandbox
 ```
 
 It asks for the monthly price, the Paybill, a phone number and the three keys
 (consumer key, consumer secret and passkey) from the app you create on the
-[Daraja portal](https://developer.safaricom.co.ke). It then puts the functions,
-the billing website and both sets of security rules live. For test payments the
+[Daraja portal](https://developer.safaricom.co.ke). It then puts the payment
+and account deletion functions, the website and both sets of security rules live. For test payments the
 Paybill is 174379.
 
 A gym's free days start when its instructor first opens the app or the website
 after this, so don't leave test money on for longer than that.
 
-**Going live:** run `bash functions/setup.sh production` with your own Paybill
-and live keys. Safaricom accepts the live address once: changing it later means
-deleting it first on the Daraja portal. Looking up missed payments may first
-need Safaricom to allow the Pull Transactions API for your Paybill.
+There is one Firebase project, so test payments also count on the gyms people
+really use. Before going live, check the dates under `billing` in the Firebase
+console.
+
+**Going live:** in a copy of `main`, run `bash functions/setup.sh production`
+with your own Paybill and live keys. Safaricom accepts the live address once:
+changing it later means deleting it first on the Daraja portal. Looking up
+missed payments may first need Safaricom to allow the Pull Transactions API for
+your Paybill.
 
 **Changing the price:** run the same command again, or edit
 `functions/.env.gym-coach-dd1c5` and run `npm run deploy` in `functions`.
@@ -123,6 +140,29 @@ npm run deploy
 
 This also publishes `firestore.rules`.
 
+## Deleting an account
+
+`accounts/` deletes a login and its data, from the app's account menu or from
+`billing-site/delete.html`. An instructor's login takes the whole gym with it.
+The privacy policy is `billing-site/privacy.html`; change it whenever the app
+keeps something new. With the Blaze plan active, in `accounts`:
+
+```
+npm ci
+npx firebase login
+npm run deploy
+```
+
+Google Play lets the app link to those two pages only while they don't lead to
+a payment, so they must not link to a billing page.
+
+## Google Play
+
+Builds of `main` also make an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
+Releases page. To sign the newest one from main, run `bash play/sign.sh` in
+Google Cloud Shell as the owner of the Firebase project. The upload key and its
+password live only in that project's Secret Manager, as `play-upload-key`.
+
 ## How the code is arranged
 
 | File | What it holds |
@@ -135,6 +175,7 @@ This also publishes `firestore.rules`.
 | `firestore.rules` | Who can open and change what |
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
 | `alerts/` | The message to a client when their plan changes |
-| `billing-site/` | The website where an instructor pays the monthly fee |
+| `accounts/` | Deleting a login and its data |
+| `billing-site/` | The website: paying the monthly fee, the privacy policy, and deleting an account |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

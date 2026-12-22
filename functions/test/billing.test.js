@@ -336,6 +336,14 @@ test('a reversed payment nobody used cannot be claimed', async () => {
   assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'NOT_FOUND');
 });
 
+test('a payment from a gym that has gone can still be marked as reversed', async () => {
+  // A code of its own, so the last test's background function can't get to it first.
+  await db.doc('payments/TLM0000777').set({ gymId: 'gone', cents: 150000, monthlyCents: 150000, reversed: true });
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
+  assert.equal(await billing.takeBack('TLM0000777'), true);
+  assert.equal((await db.doc('billing/gone').get()).exists, false);
+});
+
 test('taking back a part payment only takes a month when it has to', () => {
   const due = { creditCents: 60000, paidUntil: daysOn('2027-03-10'), locksAt: daysOn('2027-03-13') };
   assert.deepEqual(removePayment(due, 50000, 150000), { ...due, creditCents: 10000 });

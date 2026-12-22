@@ -79,3 +79,10 @@ th { color: var(--soft); font-weight: 400; text-align: left; }
 th, td { padding: .5rem .5rem .5rem 0; }
 td { border-top: 1px solid var(--line); }
 .number { text-align: right; padding-right: 0; }
+
+/* delete.html and privacy.html */
+main a { color: inherit; font-weight: 600; }
+.check { display: flex; gap: .625rem; align-items: center; min-height: 3rem; }
+.check input { width: 1.5rem; min-height: 1.5rem; flex: none; }
+.policy h2 { margin-top: 1.75rem; }
+.policy li { margin-bottom: .375rem; }
