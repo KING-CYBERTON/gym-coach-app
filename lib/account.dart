@@ -34,11 +34,15 @@ class MonthlyFee {
       paidUntil = (j['paidUntil'] as Timestamp).toDate(),
       locksAt = (j['locksAt'] as Timestamp).toDate(),
       creditCents = j['creditCents'],
-      lastPayment = switch (j['lastPayment']) {
-        {'code': final String code, 'cents': final int cents, 'at': final at} =>
-          (code: code, cents: cents, at: (at as Timestamp).toDate()),
-        _ => null,
-      };
+      payments = [
+        // Only the last payment is there until the payment functions keep more.
+        for (final p in j['recentPayments'] ?? [?j['lastPayment']])
+          (
+            code: p['code'] as String,
+            cents: p['cents'] as int,
+            at: (p['at'] as Timestamp).toDate(),
+          ),
+      ];
 
   /// The number typed as the account when paying.
   final String account;
@@ -49,7 +53,9 @@ class MonthlyFee {
 
   /// Paid, but not enough for a month yet.
   final int creditCents;
-  final ({String code, int cents, DateTime at})? lastPayment;
+
+  /// The latest ones, newest first.
+  final List<({String code, int cents, DateTime at})> payments;
 }
 
 /// A problem to show to the person as it is written.
