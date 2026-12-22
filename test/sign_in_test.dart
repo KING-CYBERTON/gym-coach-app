@@ -7,6 +7,9 @@ void main() {
   testWidgets('the trial is offered only where it is switched on', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     Future<void> show(VoidCallback? onTry) => tester.pumpWidget(
       MaterialApp(
         theme: buildTheme(),
@@ -16,7 +19,7 @@ void main() {
     final link = find.text('Try it first with made-up clients');
 
     await show(null);
-    await tester.scrollUntilVisible(find.text('Privacy policy'), 100);
+    expect(find.text('Privacy policy'), findsOneWidget);
     expect(link, findsNothing);
 
     await show(() {});
