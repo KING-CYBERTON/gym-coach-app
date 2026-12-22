@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:light_compressor_v2/light_compressor_v2.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
@@ -118,11 +119,49 @@ class FirebaseVideos implements Videos {
   Future<void> remove(String path) => _storage.ref(path).delete();
 }
 
+/// Makes a clip about 10 MB for 30 seconds. Phones record several times that,
+/// which would cost the clients who watch it data and the gym storage.
+///
+/// Returns null when the phone can't do it, and the original is used instead.
+Future<File?> shrink(
+  XFile file, {
+  void Function(double done)? onProgress,
+}) async {
+  if (kIsWeb) return null;
+  final compressor = LightCompressor();
+  final sub = compressor.onProgressUpdated.listen(
+    (percent) => onProgress?.call(percent / 100),
+    onError: (_) {},
+  );
+  try {
+    final result = await compressor.compressVideo(
+      path: file.path,
+      videoQuality: VideoQuality.medium,
+      video: Video(
+        videoName: 'clip-${DateTime.now().millisecondsSinceEpoch}.mp4',
+        videoBitrateInMbps: 2.5,
+        videoFps: 30,
+        faststart: true,
+      ),
+      // Kept out of the phone's gallery.
+      android: AndroidConfig(isSharedStorage: false),
+      ios: IOSConfig(saveInGallery: false),
+    );
+    if (result is OnSuccess) return File(result.destinationPath);
+    if (result is OnFailure) {
+      debugPrint('Shrinking a video failed: ${result.message}');
+    }
+    return null;
+  } catch (e) {
+    debugPrint('Shrinking a video failed: $e');
+    return null;
+  } finally {
+    await sub.cancel();
+  }
+}
+
 /// Says why a clip can't be used, or null when it can.
 Future<String?> videoProblem(XFile file) async {
-  if (await file.length() >= maxVideoBytes) {
-    return 'That video is too big. Record it again in normal quality.';
-  }
   final player = kIsWeb
       ? VideoPlayerController.networkUrl(Uri.parse(file.path))
       : VideoPlayerController.file(File(file.path));

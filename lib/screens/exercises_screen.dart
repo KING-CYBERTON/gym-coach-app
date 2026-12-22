@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -86,8 +88,9 @@ class _ExerciseFormState extends State<ExerciseForm> {
   // The id is needed before saving, because the video is stored under it.
   late final String _id = widget.exercise?.id ?? StoreScope.of(context).newId();
 
-  /// How much of a new video has been sent, from 0 to 1. Null when none is.
+  /// How far a new video is, from 0 to 1. Null when there is none.
   double? _sending;
+  bool _shrinking = false;
 
   late bool _timed = widget.exercise?.timed ?? false;
   late Move? _move = widget.exercise?.move;
@@ -220,7 +223,9 @@ class _ExerciseFormState extends State<ExerciseForm> {
       return Card(
         child: ListTile(
           leading: const Icon(Icons.upload),
-          title: const Text('Sending the video'),
+          title: Text(
+            _shrinking ? 'Making the video smaller' : 'Sending the video',
+          ),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 8),
             child: LinearProgressIndicator(value: sent),
@@ -273,6 +278,7 @@ class _ExerciseFormState extends State<ExerciseForm> {
   }
 
   Future<void> _addVideo(Store store, ImageSource source) async {
+    File? small;
     try {
       final file = await ImagePicker().pickVideo(
         source: source,
@@ -287,10 +293,32 @@ class _ExerciseFormState extends State<ExerciseForm> {
         showNote(context, problem);
         return;
       }
+      setState(() => _shrinking = true);
+      small = await shrink(
+        file,
+        onProgress: (done) {
+          if (mounted) setState(() => _sending = done);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _shrinking = false;
+        _sending = 0;
+      });
+      final ready = small == null ? file : XFile(small.path);
+      if (await ready.length() >= maxVideoBytes) {
+        if (mounted) {
+          showNote(
+            context,
+            'That video is too big. Record it again in normal quality.',
+          );
+        }
+        return;
+      }
       final path = await store.videos!.upload(
         _id,
         store.newId(),
-        file,
+        ready,
         onProgress: (done) {
           if (mounted) setState(() => _sending = done);
         },
@@ -305,7 +333,13 @@ class _ExerciseFormState extends State<ExerciseForm> {
         );
       }
     } finally {
-      if (mounted) setState(() => _sending = null);
+      small?.delete().ignore();
+      if (mounted) {
+        setState(() {
+          _sending = null;
+          _shrinking = false;
+        });
+      }
     }
   }
 
