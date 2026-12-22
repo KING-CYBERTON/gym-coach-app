@@ -1,3 +1,4 @@
+import 'exercise_library.dart';
 import 'models.dart';
 import 'repository.dart';
 
@@ -59,7 +60,7 @@ Map<String, List<Json>> sampleData(DateTime now) {
   ];
 
   for (final e in exercises) {
-    e.move = Move.guess(e.name);
+    e.move = libraryMove(e.name);
   }
 
   var n = 0;
