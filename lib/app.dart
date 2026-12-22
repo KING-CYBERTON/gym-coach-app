@@ -222,7 +222,7 @@ class _SessionHome extends StatelessWidget {
     }
     if (!store.ready) return const _Loading();
     return switch (profile.clientId) {
-      final id? => ClientTodayScreen(clientId: id),
+      final id? => ClientShell(clientId: id),
       null => const InstructorShell(),
     };
   }

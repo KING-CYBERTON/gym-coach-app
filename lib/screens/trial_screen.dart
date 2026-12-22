@@ -49,7 +49,7 @@ class TrialScreen extends StatelessWidget {
                     ListTile(
                       title: Text(c.name),
                       trailing: StageLabel(c),
-                      onTap: () => open(ClientTodayScreen(clientId: c.id)),
+                      onTap: () => open(ClientShell(clientId: c.id)),
                     ),
                   ],
                 ],

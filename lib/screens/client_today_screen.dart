@@ -7,8 +7,53 @@ import '../theme.dart';
 import '../widgets/account_button.dart';
 import '../widgets/common.dart';
 import '../widgets/plate.dart';
+import 'food_screen.dart';
 
-/// What the client sees: their own exercises and reps for today, one at a
+/// The client's side of the app: today's workout, and today's food.
+class ClientShell extends StatefulWidget {
+  const ClientShell({super.key, required this.clientId});
+
+  final String clientId;
+
+  @override
+  State<ClientShell> createState() => _ClientShellState();
+}
+
+class _ClientShellState extends State<ClientShell> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final today = ClientTodayScreen(clientId: widget.clientId);
+    if (StoreScope.of(context).client(widget.clientId) == null) return today;
+    return Scaffold(
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          today,
+          FoodMenuScreen(clientId: widget.clientId),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.fitness_center),
+            label: 'Workout',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.restaurant_outlined),
+            selectedIcon: Icon(Icons.restaurant),
+            label: 'Food',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What the client sees while training: their own exercises and reps for today, one at a
 /// time, with one button to press after each set.
 class ClientTodayScreen extends StatelessWidget {
   const ClientTodayScreen({super.key, required this.clientId});

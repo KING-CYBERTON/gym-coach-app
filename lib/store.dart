@@ -27,6 +27,7 @@ class Store extends ChangeNotifier {
   final Map<String, Exercise> _exercises = {};
   final Map<String, Plan> _plans = {};
   final Map<String, Workout> _workouts = {};
+  final Map<String, FoodPlan> _foodPlans = {};
 
   static final _random = Random();
   String newId() =>
@@ -56,6 +57,8 @@ class Store extends ChangeNotifier {
         fill(_plans, Plan.fromJson);
       case 'workouts':
         fill(_workouts, Workout.fromJson);
+      case 'foodPlans':
+        fill(_foodPlans, FoodPlan.fromJson);
     }
     _arrived.add(s.collection);
     notifyListeners();
@@ -112,6 +115,9 @@ class Store extends ChangeNotifier {
   Exercise? exercise(String? id) => _exercises[id];
   Plan? plan(String? id) => _plans[id];
   Workout? workout(String? id) => _workouts[id];
+
+  /// Null until the instructor has written something for this client.
+  FoodPlan? foodPlan(String clientId) => _foodPlans[clientId];
 
   /// Today's workouts in the order people checked in, finished ones last.
   /// Rows don't move while people train, so the instructor can find a client
@@ -212,6 +218,7 @@ class Store extends ChangeNotifier {
   void deleteClient(Client c) {
     final logs = _workouts.values.where((w) => w.clientId == c.id).toList();
     _clients.remove(c.id);
+    if (_foodPlans.remove(c.id) != null) _remove('foodPlans', c.id);
     for (final w in logs) {
       _workouts.remove(w.id);
     }
@@ -219,6 +226,21 @@ class Store extends ChangeNotifier {
     for (final w in logs) {
       _remove('workouts', w.id);
     }
+  }
+
+  void updateFood(String clientId, void Function(FoodPlan plan) change) {
+    final p = _foodPlans[clientId] ??= FoodPlan(id: clientId);
+    change(p);
+    _put('foodPlans', clientId, p.toJson());
+  }
+
+  /// Copies the meals, target and advice. Later changes to one client's food
+  /// don't touch the other's.
+  void copyFood({required String from, required String to}) {
+    final source = _foodPlans[from];
+    if (source == null) return;
+    _foodPlans[to] = FoodPlan.fromJson({...source.toJson(), 'id': to});
+    _put('foodPlans', to, _foodPlans[to]!.toJson());
   }
 
   void saveExercise(Exercise e) {

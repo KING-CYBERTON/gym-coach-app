@@ -12,6 +12,8 @@ live board. Each client sees only their own workout.
 - **Live board:** mark sets done, undo, switch exercise, change today's numbers.
 - **Client's workout:** one exercise at a time, a rest timer, and "Set done".
 
+- **Food:** a daily calorie target, meals by day of the week, and advice for each
+  client. The client sees that day's menu.
 - **Logins:** the instructor signs up and gives each client a code. The client
   signs up with it and sees only their own plan. Sets marked on one phone show
   on the other.

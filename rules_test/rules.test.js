@@ -39,6 +39,8 @@ beforeEach(async () => {
     await put('gyms/coach/clients/c-ben', { id: 'c-ben', injuries: 'back' });
     await put('gyms/coach/workouts/w-amy', workout('w-amy', 'c-amy'));
     await put('gyms/coach/workouts/w-ben', workout('w-ben', 'c-ben'));
+    await put('gyms/coach/foodPlans/c-amy', { id: 'c-amy', calories: 1800 });
+    await put('gyms/coach/foodPlans/c-ben', { id: 'c-ben', calories: 2400 });
     await put('invites/AMYAMYAA', { gymId: 'coach', clientId: 'c-amy', usedBy: 'amy' });
     await put('invites/BENBENBB', { gymId: 'coach', clientId: 'c-ben', usedBy: null });
   });
@@ -83,6 +85,16 @@ test('a client reads their own details and workouts, not other people\'s', async
   await no(getDocs(query(all, where('clientId', '==', 'c-ben'))));
   await no(getDoc(doc(db, 'gyms/coach/clients/c-ben')));
   await no(getDocs(collection(db, 'gyms/coach/clients')));
+});
+
+test('a client reads their own food plan but can\'t change it', async () => {
+  const db = as('amy');
+  await yes(getDoc(doc(db, 'gyms/coach/foodPlans/c-amy')));
+  await no(getDoc(doc(db, 'gyms/coach/foodPlans/c-ben')));
+  await no(getDocs(collection(db, 'gyms/coach/foodPlans')));
+  await no(updateDoc(doc(db, 'gyms/coach/foodPlans/c-amy'), { calories: 9000 }));
+  await yes(setDoc(doc(as('coach'), 'gyms/coach/foodPlans/c-amy'), { id: 'c-amy' }));
+  await no(getDoc(doc(as('rival'), 'gyms/coach/foodPlans/c-amy')));
 });
 
 test('a client records their own sets and changes nothing else', async () => {
