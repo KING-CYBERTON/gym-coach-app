@@ -59,6 +59,6 @@ npm run deploy
 
 if ! node connect.js "$where" "$paybill" "$phone"; then
   echo "Safaricom didn't accept every registration. The Pay with M-Pesa button still"
-  echo "works. Payments made straight to the Paybill won't be seen until this is fixed."
+  echo "works. Payments made straight to the Paybill may not be seen until this is fixed."
 fi
 echo "Done: https://$project.web.app"
