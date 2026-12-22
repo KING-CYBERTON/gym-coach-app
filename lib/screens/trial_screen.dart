@@ -7,9 +7,14 @@ import '../widgets/plate.dart';
 import 'client_today_screen.dart';
 import 'instructor_shell.dart';
 
-/// Stands in for the login until Firebase Authentication is connected.
-class StartScreen extends StatelessWidget {
-  const StartScreen({super.key});
+/// The app on made-up clients, for trying both sides without a login.
+class TrialScreen extends StatelessWidget {
+  const TrialScreen({super.key, required this.onStartOver, this.onLeave});
+
+  final VoidCallback onStartOver;
+
+  /// Goes to the login. Null where logins aren't available.
+  final VoidCallback? onLeave;
 
   @override
   Widget build(BuildContext context) {
@@ -52,8 +57,7 @@ class StartScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             const Text(
-              'This is a trial version with made-up clients. Logins come '
-              'next. Changes stay on this device.',
+              'These are made-up clients. Changes stay on this device.',
               style: TextStyle(fontSize: 14.5, color: inkSoft),
             ),
             Align(
@@ -66,11 +70,19 @@ class StartScreen extends StatelessWidget {
                     body: 'Everything you changed on this device is removed.',
                     action: 'Start over',
                   );
-                  if (yes) await store.resetSamples();
+                  if (yes) onStartOver();
                 },
                 child: const Text('Start over with the sample clients'),
               ),
             ),
+            if (onLeave != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: onLeave,
+                  child: const Text('Leave the trial and log in'),
+                ),
+              ),
           ],
         ),
       ),

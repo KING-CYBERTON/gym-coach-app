@@ -1,0 +1,280 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'account.dart';
+import 'firestore_repository.dart';
+import 'repository.dart';
+import 'sample_data.dart';
+import 'screens/client_today_screen.dart';
+import 'screens/instructor_shell.dart';
+import 'screens/role_screen.dart';
+import 'screens/sign_in_screen.dart';
+import 'screens/trial_screen.dart';
+import 'store.dart';
+import 'theme.dart';
+import 'widgets/common.dart';
+
+class AccountScope extends InheritedNotifier<Account> {
+  const AccountScope({super.key, super.notifier, required super.child});
+
+  /// Null in the trial.
+  static Account? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AccountScope>()?.notifier;
+}
+
+/// Connects to Firebase, then opens the app. In a browser this needs the
+/// internet, so it can fail and be tried again.
+class StartUp extends StatefulWidget {
+  const StartUp({super.key, required this.connect});
+
+  final Future<Account?> Function() connect;
+
+  @override
+  State<StartUp> createState() => _StartUpState();
+}
+
+class _StartUpState extends State<StartUp> {
+  late Future<Account?> _account = widget.connect();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _account,
+    builder: (context, result) {
+      if (result.connectionState != ConnectionState.done) {
+        return _app('loading', const _Loading());
+      }
+      if (!result.hasError) return GymCoachApp(account: result.data);
+      return _app(
+        'offline',
+        Scaffold(
+          body: Center(
+            child: EmptyNote(
+              title: "Can't connect",
+              body: 'Check your internet connection, then try again.',
+              action: FilledButton(
+                onPressed: () => setState(() {
+                  _account = widget.connect();
+                }),
+                child: const Text('Try again'),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// Chooses between the login, the trial and the gym's own data. Each has its
+/// own navigator, so logging out never leaves someone's screens behind.
+class GymCoachApp extends StatefulWidget {
+  const GymCoachApp({super.key, required this.account});
+
+  /// Null when logins aren't available, which leaves only the trial.
+  final Account? account;
+
+  @override
+  State<GymCoachApp> createState() => _GymCoachAppState();
+}
+
+class _GymCoachAppState extends State<GymCoachApp> {
+  late bool _trial = widget.account == null;
+
+  @override
+  Widget build(BuildContext context) {
+    final account = widget.account;
+    if (_trial || account == null) {
+      return _Trial(
+        onLeave: account == null ? null : () => setState(() => _trial = false),
+      );
+    }
+    return AccountScope(
+      notifier: account,
+      child: ListenableBuilder(
+        listenable: account,
+        builder: (context, _) => switch (account.status) {
+          AccountStatus.loading => _app('loading', const _Loading()),
+          AccountStatus.signedOut => _app(
+            'signedOut',
+            SignInScreen(onTry: () => setState(() => _trial = true)),
+          ),
+          AccountStatus.needsRole => _app('needsRole', const RoleScreen()),
+          AccountStatus.failed => _app(
+            'failed',
+            Scaffold(
+              body: Center(
+                child: EmptyNote(
+                  title: "Can't open your account",
+                  body: 'Check your connection, then try again.',
+                  action: Column(
+                    children: [
+                      FilledButton(
+                        onPressed: account.retry,
+                        child: const Text('Try again'),
+                      ),
+                      TextButton(
+                        onPressed: account.signOut,
+                        child: const Text('Log out'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          AccountStatus.ready => _Session(
+            key: ValueKey(account.profile),
+            account: account,
+            profile: account.profile!,
+          ),
+        },
+      ),
+    );
+  }
+}
+
+Widget _app(String key, Widget home) => MaterialApp(
+  key: ValueKey(key),
+  title: 'Gym Coach',
+  debugShowCheckedModeBanner: false,
+  theme: buildTheme(),
+  home: home,
+);
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(child: CircularProgressIndicator(semanticsLabel: 'Loading')),
+  );
+}
+
+/// The gym's own data, for whoever is logged in.
+class _Session extends StatefulWidget {
+  const _Session({super.key, required this.account, required this.profile});
+
+  final Account account;
+  final Profile profile;
+
+  @override
+  State<_Session> createState() => _SessionState();
+}
+
+class _SessionState extends State<_Session> {
+  late Store _store = _open();
+
+  Store _open() => Store(
+    FirestoreRepository(
+      widget.account.db,
+      gymId: widget.profile.gymId,
+      clientId: widget.profile.clientId,
+    ),
+  );
+
+  @override
+  void dispose() {
+    _store.dispose();
+    super.dispose();
+  }
+
+  void _reopen() {
+    final old = _store;
+    setState(() => _store = _open());
+    old.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => StoreScope(
+    store: _store,
+    child: _app('session', _SessionHome(widget.profile, _reopen)),
+  );
+}
+
+class _SessionHome extends StatelessWidget {
+  const _SessionHome(this.profile, this.onReopen);
+
+  final Profile profile;
+  final VoidCallback onReopen;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    if (store.problem case final problem?) {
+      if (!store.ready) {
+        return Scaffold(
+          body: Center(
+            child: EmptyNote(
+              title: problem,
+              body: 'Check your connection, then try again.',
+              action: FilledButton(
+                onPressed: onReopen,
+                child: const Text('Try again'),
+              ),
+            ),
+          ),
+        );
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || store.problem == null) return;
+        showNote(context, problem);
+        store.clearProblem();
+      });
+    }
+    if (!store.ready) return const _Loading();
+    return switch (profile.clientId) {
+      final id? => ClientTodayScreen(clientId: id),
+      null => const InstructorShell(),
+    };
+  }
+}
+
+class _Trial extends StatefulWidget {
+  const _Trial({this.onLeave});
+
+  final VoidCallback? onLeave;
+
+  @override
+  State<_Trial> createState() => _TrialState();
+}
+
+class _TrialState extends State<_Trial> {
+  LocalRepository? _repo;
+  Store? _store;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final repo = await LocalRepository.open(sampleData(DateTime.now()));
+    if (!mounted) return;
+    setState(() {
+      _repo = repo;
+      _store = Store(repo);
+    });
+  }
+
+  @override
+  void dispose() {
+    _store?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = _store;
+    if (store == null) return _app('loading', const _Loading());
+    return StoreScope(
+      store: store,
+      child: _app(
+        'trial',
+        TrialScreen(
+          onStartOver: () => _repo!.startOver(sampleData(DateTime.now())),
+          onLeave: widget.onLeave,
+        ),
+      ),
+    );
+  }
+}

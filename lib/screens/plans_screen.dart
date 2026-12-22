@@ -22,48 +22,60 @@ class PlansScreen extends StatelessWidget {
       ),
       body: PageBody(
         children: [
-          for (final stage in Stage.values) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 14, bottom: 8),
-              child: Row(
-                children: [
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: stage.color,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    stage.label,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ],
+          if (store.plans.isEmpty)
+            EmptyNote(
+              title: 'No plans yet',
+              body:
+                  'Build your own, or start with four example plans, from '
+                  'week 1 to month 3, and change them to suit your clients.',
+              action: FilledButton(
+                onPressed: store.addStarterPlans,
+                child: const Text('Add the example plans'),
               ),
-            ),
-            if (!store.plans.any((p) => p.stage == stage))
-              const Text(
-                'No plan for this stage yet',
-                style: TextStyle(color: inkSoft),
-              ),
-            for (final p in store.plans.where((p) => p.stage == stage))
+            )
+          else
+            for (final stage in Stage.values) ...[
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Card(
-                  child: ListTile(
-                    title: Text(p.name),
-                    subtitle: Text(
-                      '${p.days.map((d) => d.name).join(', ')}\n'
-                      '${_count(store.clientsOn(p).length)}',
+                padding: const EdgeInsets.only(top: 14, bottom: 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: stage.color,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _open(context, p),
-                  ),
+                    const SizedBox(width: 8),
+                    Text(
+                      stage.label,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ],
                 ),
               ),
-          ],
+              if (!store.plans.any((p) => p.stage == stage))
+                const Text(
+                  'No plan for this stage yet',
+                  style: TextStyle(color: inkSoft),
+                ),
+              for (final p in store.plans.where((p) => p.stage == stage))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
+                    child: ListTile(
+                      title: Text(p.name),
+                      subtitle: Text(
+                        '${p.days.map((d) => d.name).join(', ')}\n'
+                        '${_count(store.clientsOn(p).length)}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _open(context, p),
+                    ),
+                  ),
+                ),
+            ],
         ],
       ),
     );
@@ -89,7 +101,7 @@ class PlansScreen extends StatelessWidget {
     );
     final ok = await _editPlanDetails(context, p, isNew: true);
     if (!ok) return;
-    await store.savePlan(p);
+    store.savePlan(p);
     if (context.mounted) _open(context, p);
   }
 }
@@ -176,7 +188,19 @@ class PlanScreen extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () async {
-              if (await _editPlanDetails(context, p)) await store.savePlan(p);
+              final edited = Plan(
+                id: p.id,
+                name: p.name,
+                stage: p.stage,
+                days: const [],
+              );
+              if (!await _editPlanDetails(context, edited)) return;
+              store.updatePlan(
+                p.id,
+                (now) => now
+                  ..name = edited.name
+                  ..stage = edited.stage,
+              );
             },
             child: const Text('Edit'),
           ),
@@ -200,14 +224,14 @@ class PlanScreen extends StatelessWidget {
                 style: TextStyle(color: inkSoft),
               ),
             ),
-          for (final day in p.days) ...[
+          for (final (d, day) in p.days.indexed) ...[
             SectionTitle(
               day.name,
               action: PopupMenuButton<String>(
                 tooltip: 'Options for ${day.name}',
                 onSelected: (v) => v == 'rename'
-                    ? _renameDay(context, store, p, day)
-                    : _deleteDay(context, store, p, day),
+                    ? _renameDay(context, store, p, d)
+                    : _deleteDay(context, store, p, d),
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'rename', child: Text('Rename')),
                   if (p.days.length > 1)
@@ -243,7 +267,7 @@ class PlanScreen extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.add),
                     title: const Text('Add an exercise'),
-                    onTap: () => _addItem(context, store, p, day),
+                    onTap: () => _addItem(context, store, p, d),
                   ),
                 ],
               ),
@@ -270,8 +294,9 @@ class PlanScreen extends StatelessWidget {
     BuildContext context,
     Store store,
     Plan p,
-    PlanDay day,
+    int d,
   ) async {
+    final day = p.days[d];
     final e = await showModalBottomSheet<Exercise>(
       context: context,
       isScrollControlled: true,
@@ -288,16 +313,17 @@ class PlanScreen extends StatelessWidget {
       timed: e.timed,
     );
     if (t == null) return;
-    day.items.add(PlanItem(id: store.newId(), exerciseId: e.id, target: t));
-    await store.savePlan(p);
+    final item = PlanItem(id: store.newId(), exerciseId: e.id, target: t);
+    store.updatePlan(p.id, (now) => now.days[d].items.add(item));
   }
 
   Future<void> _renameDay(
     BuildContext context,
     Store store,
     Plan p,
-    PlanDay day,
+    int d,
   ) async {
+    final day = p.days[d];
     var name = day.name;
     final ok = await showDialog<bool>(
       context: context,
@@ -322,16 +348,16 @@ class PlanScreen extends StatelessWidget {
       ),
     );
     if (ok != true || name.trim().isEmpty) return;
-    day.name = name.trim();
-    await store.savePlan(p);
+    store.updatePlan(p.id, (now) => now.days[d].name = name.trim());
   }
 
   Future<void> _deleteDay(
     BuildContext context,
     Store store,
     Plan p,
-    PlanDay day,
+    int d,
   ) async {
+    final day = p.days[d];
     final yes = await confirm(
       context,
       title: 'Delete ${day.name}?',
@@ -339,8 +365,7 @@ class PlanScreen extends StatelessWidget {
       action: 'Delete',
     );
     if (!yes) return;
-    p.days.remove(day);
-    await store.savePlan(p);
+    store.updatePlan(p.id, (now) => now.days.removeAt(d));
   }
 
   Future<void> _deletePlan(BuildContext context, Store store, Plan p) async {
@@ -361,7 +386,7 @@ class PlanScreen extends StatelessWidget {
     );
     if (!yes || !context.mounted) return;
     Navigator.pop(context);
-    await store.deletePlan(p);
+    store.deletePlan(p);
   }
 }
 
@@ -408,6 +433,7 @@ class _ItemTile extends StatelessWidget {
           icon: const Icon(Icons.close),
           onPressed: () {
             final at = day.items.indexOf(item);
+            final d = plan.days.indexOf(day);
             day.items.remove(item);
             store.savePlan(plan);
             showNote(
@@ -416,8 +442,11 @@ class _ItemTile extends StatelessWidget {
               action: SnackBarAction(
                 label: 'Undo',
                 onPressed: () {
-                  day.items.insert(at.clamp(0, day.items.length), item);
-                  store.savePlan(plan);
+                  store.updatePlan(plan.id, (now) {
+                    if (d >= now.days.length) return;
+                    final items = now.days[d].items;
+                    items.insert(at.clamp(0, items.length), item);
+                  });
                 },
               ),
             );
@@ -432,8 +461,11 @@ class _ItemTile extends StatelessWidget {
             timed: timed,
           );
           if (t == null) return;
-          item.target = t;
-          await store.savePlan(plan);
+          store.updatePlan(plan.id, (now) {
+            for (final i in now.days.expand((d) => d.items)) {
+              if (i.id == item.id) i.target = t;
+            }
+          });
         },
       ),
     );

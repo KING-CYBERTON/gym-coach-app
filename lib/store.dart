@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'models.dart';
@@ -8,7 +10,16 @@ import 'sample_data.dart';
 
 /// Holds the data on screen and the rules for changing it.
 class Store extends ChangeNotifier {
-  Store(this._repo, {DateTime Function()? now}) : now = now ?? DateTime.now;
+  Store(this._repo, {DateTime Function()? now}) : now = now ?? DateTime.now {
+    _sub = _repo.watch().listen(
+      _onSnapshot,
+      onError: (Object e) {
+        debugPrint('Loading failed: $e');
+        problem = "Can't load the gym's data.";
+        notifyListeners();
+      },
+    );
+  }
 
   final Repository _repo;
   final DateTime Function() now;
@@ -23,35 +34,63 @@ class Store extends ChangeNotifier {
       '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
       '${_random.nextInt(1 << 30).toRadixString(36)}';
 
-  Future<void> load({bool withSamples = true}) async {
-    var data = await _repo.load();
-    if (data.isEmpty && withSamples) {
-      data = sampleData(now());
-      await _repo.replaceAll(data);
+  late final StreamSubscription<Snapshot> _sub;
+  final Set<String> _arrived = {};
+
+  /// True once every collection has arrived for the first time.
+  bool get ready => _arrived.length == collections.length;
+
+  /// Set when the data can't be read or a change was refused.
+  String? problem;
+
+  void _onSnapshot(Snapshot s) {
+    void fill<T>(Map<String, T> into, T Function(Json) parse) => into
+      ..clear()
+      ..addAll({for (final r in s.records) r['id'] as String: parse(r)});
+
+    switch (s.collection) {
+      case 'clients':
+        fill(_clients, Client.fromJson);
+      case 'exercises':
+        fill(_exercises, Exercise.fromJson);
+      case 'plans':
+        fill(_plans, Plan.fromJson);
+      case 'workouts':
+        fill(_workouts, Workout.fromJson);
     }
-    _read(data);
+    _arrived.add(s.collection);
+    notifyListeners();
   }
 
-  Future<void> resetSamples() async {
-    final data = sampleData(now());
-    _read(data);
-    await _repo.replaceAll(data);
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
   }
 
-  void _read(Map<String, List<Json>> data) {
-    void fill<T>(Map<String, T> into, String name, T Function(Json) parse) {
-      into
-        ..clear()
-        ..addAll({
-          for (final r in data[name] ?? const <Json>[])
-            r['id'] as String: parse(r),
-        });
-    }
+  // Changes show on screen at once and are sent in the background. Without a
+  // connection Firestore holds them until there is one, so nothing here waits
+  // for the answer.
+  void _put(String collection, String id, Json record) {
+    notifyListeners();
+    _send(_repo.put(collection, id, record));
+  }
 
-    fill(_clients, 'clients', Client.fromJson);
-    fill(_exercises, 'exercises', Exercise.fromJson);
-    fill(_plans, 'plans', Plan.fromJson);
-    fill(_workouts, 'workouts', Workout.fromJson);
+  void _remove(String collection, String id) {
+    notifyListeners();
+    _send(_repo.remove(collection, id));
+  }
+
+  void _send(Future<void> change) => unawaited(
+    change.catchError((Object e) {
+      debugPrint('Saving failed: $e');
+      problem = "A change couldn't be saved.";
+      notifyListeners();
+    }),
+  );
+
+  void clearProblem() {
+    problem = null;
     notifyListeners();
   }
 
@@ -96,17 +135,30 @@ class Store extends ChangeNotifier {
   Target targetFor(Client c, PlanItem item) =>
       c.overrides[item.id] ?? item.target;
 
-  /// The plan day this client does next. Days are taken in turn by workouts
-  /// done, so missing a session never skips a day.
+  /// The plan day this client does next: the one after their last workout, so
+  /// missing a session never skips a day.
   PlanDay? nextDay(Client c) {
-    final p = plan(c.planId);
-    if (p == null) return null;
-    final days = p.days.where((d) => d.items.isNotEmpty).toList();
+    final i = _nextDayIndex(c);
+    return i == null ? null : _usableDays(c)[i];
+  }
+
+  List<PlanDay> _usableDays(Client c) => [
+    ...?plan(c.planId)?.days.where((d) => d.items.isNotEmpty),
+  ];
+
+  int? _nextDayIndex(Client c) {
+    final days = _usableDays(c);
     if (days.isEmpty) return null;
-    final done = _workouts.values
-        .where((w) => w.clientId == c.id && w.planId == p.id && w.setsDone > 0)
-        .length;
-    return days[done % days.length];
+    Workout? last;
+    for (final w in _workouts.values) {
+      if (w.clientId == c.id &&
+          w.planId == c.planId &&
+          w.setsDone > 0 &&
+          (last == null || w.startedAt.isAfter(last.startedAt))) {
+        last = w;
+      }
+    }
+    return last == null ? 0 : (last.dayIndex + 1) % days.length;
   }
 
   /// Set when the client has moved into a stage their plan wasn't written for.
@@ -125,88 +177,115 @@ class Store extends ChangeNotifier {
       clients.where((c) => c.planId == p.id).toList();
 
   // Changing
+  //
+  // Another phone may have replaced a record since the screen was drawn, so
+  // every change starts from the copy held here, not the one passed in.
 
-  Future<void> saveClient(Client c) {
+  void saveClient(Client c) {
     _clients[c.id] = c;
-    notifyListeners();
-    return _repo.put('clients', c.id, c.toJson());
+    _put('clients', c.id, c.toJson());
   }
 
-  Future<void> assignPlan(Client c, String? planId) {
+  void assignPlan(Client client, String? planId) {
+    final c = _clients[client.id] ?? client;
     if (c.planId != planId) {
       c.planId = planId;
       c.overrides.clear();
     }
-    return saveClient(c);
+    saveClient(c);
+  }
+
+  void setInviteCode(Client client, String code) {
+    saveClient((_clients[client.id] ?? client)..inviteCode = code);
   }
 
   /// Passing null puts the client back on the plan's own numbers.
-  Future<void> setOverride(Client c, PlanItem item, Target? target) {
+  void setOverride(Client client, PlanItem item, Target? target) {
+    final c = _clients[client.id] ?? client;
     if (target == null || target == item.target) {
       c.overrides.remove(item.id);
     } else {
       c.overrides[item.id] = target;
     }
-    return saveClient(c);
+    saveClient(c);
   }
 
-  Future<void> deleteClient(Client c) async {
-    _clients.remove(c.id);
+  void deleteClient(Client c) {
     final logs = _workouts.values.where((w) => w.clientId == c.id).toList();
+    _clients.remove(c.id);
     for (final w in logs) {
       _workouts.remove(w.id);
     }
-    notifyListeners();
-    await _repo.remove('clients', c.id);
+    _remove('clients', c.id);
     for (final w in logs) {
-      await _repo.remove('workouts', w.id);
+      _remove('workouts', w.id);
     }
   }
 
-  Future<void> saveExercise(Exercise e) {
+  void saveExercise(Exercise e) {
     _exercises[e.id] = e;
-    notifyListeners();
-    return _repo.put('exercises', e.id, e.toJson());
+    _put('exercises', e.id, e.toJson());
   }
 
-  Future<void> deleteExercise(Exercise e) {
+  void deleteExercise(Exercise e) {
     _exercises.remove(e.id);
-    notifyListeners();
-    return _repo.remove('exercises', e.id);
+    _remove('exercises', e.id);
   }
 
-  Future<void> savePlan(Plan p) {
+  void savePlan(Plan p) {
     _plans[p.id] = p;
-    notifyListeners();
-    return _repo.put('plans', p.id, p.toJson());
+    _put('plans', p.id, p.toJson());
   }
 
-  Future<void> deletePlan(Plan p) {
+  void updatePlan(String id, void Function(Plan plan) change) {
+    final p = _plans[id];
+    if (p == null) return;
+    change(p);
+    savePlan(p);
+  }
+
+  void deletePlan(Plan p) {
     _plans.remove(p.id);
-    notifyListeners();
-    return _repo.remove('plans', p.id);
+    _remove('plans', p.id);
+  }
+
+  /// Four example plans and their exercises, for a gym that has none.
+  void addStarterPlans() {
+    final data = sampleData(now());
+    for (final e in data['exercises']!) {
+      saveExercise(Exercise.fromJson(e));
+    }
+    for (final p in data['plans']!) {
+      savePlan(Plan.fromJson(p));
+    }
   }
 
   // The session
 
-  Future<void> _saveWorkout(Workout w) {
+  void _saveWorkout(Workout w) {
     _workouts[w.id] = w;
-    notifyListeners();
-    return _repo.put('workouts', w.id, w.toJson());
+    _put('workouts', w.id, w.toJson());
   }
 
   /// Puts the client on the board with today's exercises. Does nothing when
   /// they are already there or have no plan.
-  Future<void> checkIn(Client c) async {
+  void checkIn(Client c) {
     final day = nextDay(c);
     if (day == null || todaysWorkout(c.id) != null) return;
-    await _saveWorkout(
+    final today = now();
+    // One id per client per day, so the instructor and the client tapping at
+    // the same moment can't make two workouts.
+    final id =
+        '${today.year}-${today.month.toString().padLeft(2, '0')}-'
+        '${today.day.toString().padLeft(2, '0')}-${c.id}';
+    _saveWorkout(
       Workout(
-        id: newId(),
+        id: id,
         clientId: c.id,
         planId: c.planId!,
+        dayIndex: _nextDayIndex(c)!,
         dayName: day.name,
-        startedAt: now(),
+        startedAt: today,
         items: [
           for (final i in day.items)
             WorkoutItem(
@@ -221,14 +300,17 @@ class Store extends ChangeNotifier {
     );
   }
 
-  Future<void> removeFromBoard(Workout w) {
+  void removeFromBoard(Workout w) {
     _workouts.remove(w.id);
-    notifyListeners();
-    return _repo.remove('workouts', w.id);
+    _remove('workouts', w.id);
   }
 
-  Future<void> setDone(Workout w) async {
-    if (w.finished || w.currentItem.complete) return;
+  WorkoutItem? _itemIn(Workout w, WorkoutItem item) =>
+      w.items.where((i) => i.id == item.id).firstOrNull;
+
+  void setDone(Workout workout) {
+    final w = _workouts[workout.id];
+    if (w == null || w.finished || w.currentItem.complete) return;
     final item = w.currentItem;
     item.done++;
     w.restUntil = null;
@@ -240,7 +322,7 @@ class Store extends ChangeNotifier {
       }
       if (item.complete) _moveToNextOpen(w);
     }
-    await _saveWorkout(w);
+    _saveWorkout(w);
   }
 
   void _moveToNextOpen(Workout w) {
@@ -254,30 +336,39 @@ class Store extends ChangeNotifier {
   }
 
   /// Takes back the last set of one exercise and returns to it.
-  Future<void> undoSet(Workout w, WorkoutItem item) async {
-    if (item.done == 0) return;
+  void undoSet(Workout workout, WorkoutItem target) {
+    final w = _workouts[workout.id];
+    final item = w == null ? null : _itemIn(w, target);
+    if (w == null || item == null || item.done == 0) return;
     item.done--;
     w.current = w.items.indexOf(item);
     w.restUntil = null;
     w.finishedAt = null;
-    await _saveWorkout(w);
+    _saveWorkout(w);
   }
 
   /// Jumps to another exercise, for when the equipment is taken.
-  Future<void> switchTo(Workout w, WorkoutItem item) async {
-    if (item.complete || w.finished) return;
+  void switchTo(Workout workout, WorkoutItem target) {
+    final w = _workouts[workout.id];
+    final item = w == null ? null : _itemIn(w, target);
+    if (w == null || item == null || item.complete || w.finished) return;
     w.current = w.items.indexOf(item);
     w.restUntil = null;
-    await _saveWorkout(w);
+    _saveWorkout(w);
   }
 
-  Future<void> endRest(Workout w) {
+  void endRest(Workout workout) {
+    final w = _workouts[workout.id];
+    if (w == null) return;
     w.restUntil = null;
-    return _saveWorkout(w);
+    _saveWorkout(w);
   }
 
   /// Changes one exercise for today only.
-  Future<void> changeToday(Workout w, WorkoutItem item, Target target) async {
+  void changeToday(Workout workout, WorkoutItem changed, Target target) {
+    final w = _workouts[workout.id];
+    final item = w == null ? null : _itemIn(w, changed);
+    if (w == null || item == null) return;
     // Sets already done can't be taken away by lowering the target.
     item.target = target.copyWith(sets: max(target.sets, max(1, item.done)));
     if (w.items.every((i) => i.complete)) {
@@ -287,13 +378,15 @@ class Store extends ChangeNotifier {
       w.finishedAt = null;
       if (w.currentItem.complete) _moveToNextOpen(w);
     }
-    await _saveWorkout(w);
+    _saveWorkout(w);
   }
 
-  Future<void> finish(Workout w) {
+  void finish(Workout workout) {
+    final w = _workouts[workout.id];
+    if (w == null) return;
     w.finishedAt = now();
     w.restUntil = null;
-    return _saveWorkout(w);
+    _saveWorkout(w);
   }
 }
 

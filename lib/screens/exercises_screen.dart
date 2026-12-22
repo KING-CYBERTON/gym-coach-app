@@ -200,6 +200,6 @@ class _ExerciseFormState extends State<ExerciseForm> {
     );
     if (!yes || !context.mounted) return;
     Navigator.pop(context);
-    await store.deleteExercise(e);
+    store.deleteExercise(e);
   }
 }

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../app.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/client_login.dart';
 import '../widgets/common.dart';
 import '../widgets/plate.dart';
 
@@ -120,6 +122,8 @@ class ClientScreen extends StatelessWidget {
             const SizedBox(height: 10),
             NoteLine(c.injuries, icon: Icons.healing),
           ],
+          if (AccountScope.maybeOf(context) case final account?)
+            ClientLogin(client: c, account: account),
           SectionTitle(
             'Plan',
             action: TextButton(
@@ -219,7 +223,7 @@ class ClientScreen extends StatelessWidget {
         ),
       ),
     );
-    if (id != null) await store.assignPlan(c, id);
+    if (id != null) store.assignPlan(c, id);
   }
 }
 
@@ -254,7 +258,7 @@ class _PlanItemTile extends StatelessWidget {
           timed: timed,
           resetTo: item.target,
         );
-        if (t != null) await store.setOverride(client, item, t);
+        if (t != null) store.setOverride(client, item, t);
       },
     );
   }
@@ -361,7 +365,9 @@ class _ClientFormState extends State<ClientForm> {
   void _save(BuildContext context, Store store) {
     if (!_form.currentState!.validate()) return;
     final old = widget.client;
-    final c = old ?? Client(id: store.newId(), name: '', startDate: _start!);
+    final c = old == null
+        ? Client(id: store.newId(), name: '', startDate: _start!)
+        : store.client(old.id) ?? old;
     c
       ..name = _name.text.trim()
       ..goal = _goal.text.trim()
@@ -391,9 +397,14 @@ class _ClientFormState extends State<ClientForm> {
       action: 'Delete',
     );
     if (!yes || !context.mounted) return;
+    final account = AccountScope.maybeOf(context);
     Navigator.of(context)
       ..pop()
       ..pop();
-    await store.deleteClient(c);
+    store.deleteClient(c);
+    if (c.inviteCode case final code?) {
+      // Stops an unused code from opening an empty account.
+      account?.deleteInvite(code).ignore();
+    }
   }
 }

@@ -12,8 +12,11 @@ live board. Each client sees only their own workout.
 - **Live board:** mark sets done, undo, switch exercise, change today's numbers.
 - **Client's workout:** one exercise at a time, a rest timer, and "Set done".
 
-There are no logins yet. The first screen lets you open the app as the
-instructor or as any sample client, and data stays on the device.
+- **Logins:** the instructor signs up and gives each client a code. The client
+  signs up with it and sees only their own plan. Sets marked on one phone show
+  on the other.
+
+The login screen also opens a trial with made-up clients, kept on the device.
 
 ## Run it
 
@@ -24,7 +27,23 @@ flutter pub get
 flutter run
 ```
 
-Before committing: `flutter analyze` and `flutter test`.
+Before committing: `flutter analyze`, `flutter test`, and `npm test` in
+`rules_test` when `firestore.rules` changed (needs Node and Java 25).
+
+## Firebase
+
+The app uses the `gym-coach-dd1c5` project. In the Firebase console it needs:
+
+1. **Authentication:** Email/Password switched on.
+2. **Firestore:** a database, with the contents of `firestore.rules` published
+   under Rules. Publish them again whenever that file changes.
+
+The values in `lib/firebase_options.dart` are not secret. Passwords, service
+account keys and M-Pesa keys are, and must never be committed.
+
+To work without touching real data, run
+`firebase emulators:start --only auth,firestore` and
+`flutter run --dart-define=EMULATOR=localhost`.
 
 ## How the code is arranged
 
@@ -32,9 +51,9 @@ Before committing: `flutter analyze` and `flutter test`.
 | --- | --- |
 | `lib/models.dart` | The data, one class per Firestore collection |
 | `lib/store.dart` | The rules: check in, set done, undo, next plan day |
-| `lib/repository.dart` | Where data is saved. A Firebase version replaces `LocalRepository` |
+| `lib/account.dart` | Logins, roles and client codes |
+| `lib/repository.dart` | Where data is saved, with the on-device trial |
+| `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
+| `firestore.rules` | Who can open and change what |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |
-
-Next: Firebase logins and data, so the instructor and clients can use separate
-phones.

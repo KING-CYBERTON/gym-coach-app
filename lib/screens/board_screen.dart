@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/account_button.dart';
 import '../widgets/common.dart';
 import '../widgets/plate.dart';
 import 'workout_sheet.dart';
@@ -21,6 +22,7 @@ class BoardScreen extends StatelessWidget {
     final training = board.where((w) => !w.finished).length;
     return Scaffold(
       appBar: AppBar(
+        leading: AccountButton.orBack(context),
         title: Text(
           board.isEmpty
               ? 'Live session'
@@ -194,10 +196,11 @@ class _BoardRow extends StatelessWidget {
 
   void _done(BuildContext context, Store store, Client client) {
     final item = workout.currentItem;
+    final set = item.done + 1;
     store.setDone(workout);
     showNote(
       context,
-      '${client.name}: ${item.name}, set ${item.done} of '
+      '${client.name}: ${item.name}, set $set of '
       '${item.target.sets} done',
       action: SnackBarAction(
         label: 'Undo',

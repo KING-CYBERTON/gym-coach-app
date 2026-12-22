@@ -76,7 +76,7 @@ class _WorkoutSheet extends StatelessWidget {
               );
               if (!yes) return;
               if (context.mounted) Navigator.pop(context);
-              await store.removeFromBoard(w);
+              store.removeFromBoard(w);
             },
             child: const Text('Checked in by mistake? Take off the board'),
           ),
@@ -154,7 +154,7 @@ class _ItemCard extends StatelessWidget {
                             timed: item.timed,
                           );
                           if (t != null) {
-                            await store.changeToday(workout, item, t);
+                            store.changeToday(workout, item, t);
                           }
                         },
                         child: const Text('Change'),

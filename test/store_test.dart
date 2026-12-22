@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_coach/models.dart';
 import 'package:gym_coach/repository.dart';
+import 'package:gym_coach/sample_data.dart';
 import 'package:gym_coach/store.dart';
 
 void main() {
@@ -10,9 +11,9 @@ void main() {
 
   setUp(() async {
     now = DateTime(2026, 12, 22, 18);
-    repo = MemoryRepository();
+    repo = MemoryRepository(sampleData(now));
     store = Store(repo, now: () => now);
-    await store.load();
+    await pumpEventQueue();
   });
 
   Client startedOn(DateTime d) => Client(id: 'x', name: 'X', startDate: d);
@@ -50,7 +51,7 @@ void main() {
   });
 
   test('two clients doing the same exercise keep their own reps', () async {
-    await store.checkIn(store.client('samuel')!);
+    store.checkIn(store.client('samuel')!);
     int reps(String id) => store
         .todaysWorkout(id)!
         .items
@@ -62,59 +63,59 @@ void main() {
   });
 
   test('marking sets moves through the workout to the end', () async {
-    await store.checkIn(store.client('samuel')!);
-    final w = store.todaysWorkout('samuel')!;
-    await store.setDone(w);
-    expect(w.currentItem.done, 1);
-    expect(w.restUntil, now.add(const Duration(seconds: 45)));
-    await store.setDone(w);
-    expect(w.current, 1);
-    while (!w.finished) {
-      await store.setDone(w);
+    store.checkIn(store.client('samuel')!);
+    Workout w() => store.todaysWorkout('samuel')!;
+    store.setDone(w());
+    expect(w().currentItem.done, 1);
+    expect(w().restUntil, now.add(const Duration(seconds: 45)));
+    store.setDone(w());
+    expect(w().current, 1);
+    while (!w().finished) {
+      store.setDone(w());
     }
-    expect(w.setsDone, w.setsTotal);
-    expect(store.board.last.id, w.id);
+    expect(w().setsDone, w().setsTotal);
+    expect(store.board.last.id, w().id);
 
-    await store.undoSet(w, w.items.last);
-    expect(w.finished, isFalse);
-    expect(w.currentItem, w.items.last);
+    store.undoSet(w(), w().items.last);
+    expect(w().finished, isFalse);
+    expect(w().currentItem, w().items.last);
   });
 
   test('an exercise that was skipped comes back before the end', () async {
-    await store.checkIn(store.client('samuel')!);
-    final w = store.todaysWorkout('samuel')!;
-    await store.switchTo(w, w.items.last);
-    await store.setDone(w);
-    await store.setDone(w);
-    expect(w.current, 0);
+    store.checkIn(store.client('samuel')!);
+    Workout w() => store.todaysWorkout('samuel')!;
+    store.switchTo(w(), w().items.last);
+    store.setDone(w());
+    store.setDone(w());
+    expect(w().current, 0);
   });
 
   test('a change for one client leaves the plan and others alone', () async {
-    final samuel = store.client('samuel')!;
+    Client samuel() => store.client('samuel')!;
     final squat = store.plan('starter')!.days.first.items[1];
-    await store.setOverride(samuel, squat, squat.target.copyWith(reps: 5));
-    expect(store.targetFor(samuel, squat).reps, 5);
+    store.setOverride(samuel(), squat, squat.target.copyWith(reps: 5));
+    expect(store.targetFor(samuel(), squat).reps, 5);
     expect(store.targetFor(store.client('dennis')!, squat).reps, 3);
-    await store.setOverride(samuel, squat, null);
-    expect(samuel.overrides, isEmpty);
+    store.setOverride(samuel(), squat, null);
+    expect(samuel().overrides, isEmpty);
   });
 
   test('editing a plan does not change a workout under way', () async {
     final p = store.plan('starter')!;
     p.days.first.items[1].target = const Target(reps: 12);
-    await store.savePlan(p);
+    store.savePlan(p);
     expect(store.todaysWorkout('brian')!.items[1].target.reps, 3);
   });
 
   test(
     "changing today's sets keeps finished sets and the right exercise",
     () async {
-      final w = store.todaysWorkout('faith')!;
-      final squat = w.currentItem;
+      Workout w() => store.todaysWorkout('faith')!;
+      final squat = w().currentItem;
       expect(squat.done, 2);
-      await store.changeToday(w, squat, squat.target.copyWith(sets: 1));
-      expect(squat.target.sets, 2);
-      expect(w.currentItem.exerciseId, 'backsquat');
+      store.changeToday(w(), squat, squat.target.copyWith(sets: 1));
+      expect(w().items[1].target.sets, 2);
+      expect(w().currentItem.exerciseId, 'backsquat');
     },
   );
 
@@ -123,16 +124,16 @@ void main() {
     now = now.add(const Duration(days: 9));
     expect(store.board, isEmpty);
     expect(store.nextDay(faith)!.name, 'Push and pull');
-    await store.checkIn(faith);
-    await store.setDone(store.todaysWorkout('faith')!);
+    store.checkIn(faith);
+    store.setDone(store.todaysWorkout('faith')!);
     now = now.add(const Duration(days: 1));
     expect(store.nextDay(faith)!.name, 'Legs and core');
   });
 
   test('checking in twice, or without a plan, adds nothing', () async {
     final before = store.board.length;
-    await store.checkIn(store.client('faith')!);
-    await store.checkIn(store.client('grace')!);
+    store.checkIn(store.client('faith')!);
+    store.checkIn(store.client('grace')!);
     expect(store.board.length, before);
   });
 
@@ -142,11 +143,11 @@ void main() {
   });
 
   test('everything is there after closing and opening the app', () async {
-    final w = store.todaysWorkout('brian')!;
-    await store.setDone(w);
+    Workout w() => store.todaysWorkout('brian')!;
+    store.setDone(w());
     final again = Store(repo, now: () => now);
-    await again.load();
-    expect(again.todaysWorkout('brian')!.toJson(), w.toJson());
+    await pumpEventQueue();
+    expect(again.todaysWorkout('brian')!.toJson(), w().toJson());
     expect(again.clients.length, 10);
   });
 }

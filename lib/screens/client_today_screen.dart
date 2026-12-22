@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/account_button.dart';
 import '../widgets/common.dart';
 import '../widgets/plate.dart';
 
@@ -18,10 +19,21 @@ class ClientTodayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final c = store.client(clientId);
-    if (c == null) return const Scaffold();
+    if (c == null) {
+      return Scaffold(
+        appBar: AppBar(leading: AccountButton.orBack(context)),
+        body: const Center(
+          child: EmptyNote(
+            title: 'No plan here any more',
+            body: 'Your instructor has removed you from their client list.',
+          ),
+        ),
+      );
+    }
     final w = store.todaysWorkout(c.id);
     return Scaffold(
       appBar: AppBar(
+        leading: AccountButton.orBack(context),
         title: Text(c.name),
         actions: [
           Center(child: StageLabel(c, fontSize: 16)),

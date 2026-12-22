@@ -1,61 +1,88 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef Json = Map<String, dynamic>;
 
-/// Where records are kept. The collections and methods match Firestore, so a
-/// Firebase version can replace [LocalRepository] without touching the screens.
+/// All records of one collection, as they are now.
+typedef Snapshot = ({String collection, List<Json> records});
+
+const collections = ['exercises', 'plans', 'clients', 'workouts'];
+
+/// Where records are kept: on this device for the trial, or in Firestore for
+/// people who are logged in.
 abstract class Repository {
-  Future<Map<String, List<Json>>> load();
+  /// Sends every collection once, then again whenever it changes.
+  Stream<Snapshot> watch();
   Future<void> put(String collection, String id, Json record);
   Future<void> remove(String collection, String id);
-  Future<void> replaceAll(Map<String, List<Json>> data);
 }
 
-/// Keeps everything in memory. Used by tests.
+/// Keeps everything in memory. Used by tests, and by the trial underneath
+/// [LocalRepository].
 class MemoryRepository implements Repository {
+  MemoryRepository([Map<String, List<Json>> data = const {}]) {
+    fill(data);
+  }
+
   final Map<String, Map<String, Json>> _data = {};
+  final _changes = StreamController<Snapshot>.broadcast(sync: true);
 
   // Records pass through JSON so callers never share live objects.
   static Json _copy(Json record) => jsonDecode(jsonEncode(record));
 
-  @override
-  Future<Map<String, List<Json>>> load() async => {
-    for (final e in _data.entries) e.key: [...e.value.values.map(_copy)],
+  Snapshot _snapshot(String collection) => (
+    collection: collection,
+    records: [...?_data[collection]?.values.map(_copy)],
+  );
+
+  Map<String, List<Json>> get everything => {
+    for (final c in collections) c: _snapshot(c).records,
   };
 
-  @override
-  Future<void> put(String collection, String id, Json record) async =>
-      (_data[collection] ??= {})[id] = _copy(record);
+  void fill(Map<String, List<Json>> data) {
+    for (final c in collections) {
+      _data[c] = {for (final r in data[c] ?? const []) r['id']: _copy(r)};
+      _changes.add(_snapshot(c));
+    }
+  }
 
   @override
-  Future<void> remove(String collection, String id) async =>
-      _data[collection]?.remove(id);
+  Stream<Snapshot> watch() => Stream.multi((out) {
+    for (final c in collections) {
+      out.add(_snapshot(c));
+    }
+    final sub = _changes.stream.listen(out.add);
+    out.onCancel = sub.cancel;
+  });
 
   @override
-  Future<void> replaceAll(Map<String, List<Json>> data) async {
-    _data
-      ..clear()
-      ..addAll({
-        for (final e in data.entries)
-          e.key: {for (final r in e.value) r['id'] as String: _copy(r)},
-      });
+  Future<void> put(String collection, String id, Json record) async {
+    _data[collection]![id] = _copy(record);
+    _changes.add(_snapshot(collection));
+  }
+
+  @override
+  Future<void> remove(String collection, String id) async {
+    _data[collection]!.remove(id);
+    _changes.add(_snapshot(collection));
   }
 }
 
-/// Keeps everything on this device.
+/// The trial: made-up clients, kept on this device.
 class LocalRepository extends MemoryRepository {
-  static const _key = 'gym_coach_v1';
+  LocalRepository._(super.data);
 
-  @override
-  Future<Map<String, List<Json>>> load() async {
+  static const _key = 'gym_coach_v2';
+
+  static Future<LocalRepository> open(Map<String, List<Json>> samples) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_key);
       if (saved != null) {
         final all = jsonDecode(saved) as Map<String, dynamic>;
-        await super.replaceAll({
+        return LocalRepository._({
           for (final e in all.entries) e.key: [...(e.value as List).cast()],
         });
       }
@@ -63,14 +90,19 @@ class LocalRepository extends MemoryRepository {
       // Some browsers block storage, for example in private windows. The app
       // still works, but changes last only until it is closed.
     }
-    return super.load();
+    return LocalRepository._(samples);
   }
 
   Future<void> _save() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_key, jsonEncode(await super.load()));
+      await prefs.setString(_key, jsonEncode(everything));
     } catch (_) {}
+  }
+
+  Future<void> startOver(Map<String, List<Json>> samples) async {
+    fill(samples);
+    await _save();
   }
 
   @override
@@ -82,12 +114,6 @@ class LocalRepository extends MemoryRepository {
   @override
   Future<void> remove(String collection, String id) async {
     await super.remove(collection, id);
-    await _save();
-  }
-
-  @override
-  Future<void> replaceAll(Map<String, List<Json>> data) async {
-    await super.replaceAll(data);
     await _save();
   }
 }

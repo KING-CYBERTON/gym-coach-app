@@ -12,6 +12,13 @@ enum Stage {
   final String label;
 }
 
+/// UTC to the millisecond, so a time reads and compares the same on every
+/// phone. Browsers can't hold anything finer.
+String _stamp(DateTime d) => DateTime.fromMillisecondsSinceEpoch(
+  d.millisecondsSinceEpoch,
+  isUtc: true,
+).toIso8601String();
+
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
 int _daysBetween(DateTime a, DateTime b) => DateTime.utc(
@@ -37,6 +44,7 @@ class Client {
     this.goal = '',
     this.injuries = '',
     this.planId,
+    this.inviteCode,
     Map<String, Target>? overrides,
   }) : overrides = overrides ?? {};
 
@@ -46,6 +54,9 @@ class Client {
   String injuries;
   DateTime startDate;
   String? planId;
+
+  /// The code this client signs up with to see their own plan.
+  String? inviteCode;
 
   /// Changes made for this client only, keyed by [PlanItem.id].
   final Map<String, Target> overrides;
@@ -72,6 +83,7 @@ class Client {
     'injuries': injuries,
     'startDate': startDate.toIso8601String(),
     'planId': planId,
+    'inviteCode': inviteCode,
     'overrides': {for (final e in overrides.entries) e.key: e.value.toJson()},
   };
 
@@ -82,6 +94,7 @@ class Client {
     injuries: j['injuries'],
     startDate: DateTime.parse(j['startDate']),
     planId: j['planId'],
+    inviteCode: j['inviteCode'],
     overrides: {
       for (final e in (j['overrides'] as Map).entries)
         e.key as String: Target.fromJson(Map<String, dynamic>.from(e.value)),
@@ -287,6 +300,7 @@ class Workout {
     required this.id,
     required this.clientId,
     required this.planId,
+    required this.dayIndex,
     required this.dayName,
     required this.startedAt,
     required this.items,
@@ -298,6 +312,9 @@ class Workout {
   final String id;
   final String clientId;
   final String planId;
+
+  /// Which day of the plan this was, so the next workout can take the next one.
+  final int dayIndex;
   final String dayName;
   final DateTime startedAt;
   final List<WorkoutItem> items;
@@ -314,29 +331,33 @@ class Workout {
     'id': id,
     'clientId': clientId,
     'planId': planId,
+    'dayIndex': dayIndex,
     'dayName': dayName,
-    'startedAt': startedAt.toIso8601String(),
+    'startedAt': _stamp(startedAt),
     'items': [for (final i in items) i.toJson()],
     'current': current,
-    'restUntil': restUntil?.toIso8601String(),
-    'finishedAt': finishedAt?.toIso8601String(),
+    'restUntil': restUntil == null ? null : _stamp(restUntil!),
+    'finishedAt': finishedAt == null ? null : _stamp(finishedAt!),
   };
 
   factory Workout.fromJson(Map<String, dynamic> j) => Workout(
     id: j['id'],
     clientId: j['clientId'],
     planId: j['planId'],
+    dayIndex: j['dayIndex'],
     dayName: j['dayName'],
-    startedAt: DateTime.parse(j['startedAt']),
+    startedAt: DateTime.parse(j['startedAt']).toLocal(),
     items: [
       for (final i in j['items'] as List)
         WorkoutItem.fromJson(Map<String, dynamic>.from(i)),
     ],
     current: j['current'],
-    restUntil: j['restUntil'] == null ? null : DateTime.parse(j['restUntil']),
+    restUntil: j['restUntil'] == null
+        ? null
+        : DateTime.parse(j['restUntil']).toLocal(),
     finishedAt: j['finishedAt'] == null
         ? null
-        : DateTime.parse(j['finishedAt']),
+        : DateTime.parse(j['finishedAt']).toLocal(),
   );
 }
 

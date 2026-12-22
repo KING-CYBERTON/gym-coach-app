@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gym_coach/main.dart';
-import 'package:gym_coach/repository.dart';
+import 'package:gym_coach/app.dart';
 import 'package:gym_coach/store.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late Store store;
@@ -28,9 +28,10 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    store = Store(MemoryRepository(), now: () => DateTime(2026, 12, 22, 18));
-    await store.load();
-    await tester.pumpWidget(GymCoachApp(store: store));
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const GymCoachApp(account: null));
+    await tester.pumpAndSettle();
+    store = StoreScope.of(tester.element(find.text('Gym Coach')));
   }
 
   testWidgets("a client's set shows on the instructor's board", (tester) async {
@@ -57,14 +58,14 @@ void main() {
     await open(tester);
     await tester.tap(find.text('Open as the instructor'));
     await tester.pumpAndSettle();
-    final w = store.todaysWorkout('faith')!;
+    int done() => store.todaysWorkout('faith')!.items[1].done;
     await tester.tap(find.byTooltip('Set done for Faith Wanjiru'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(w.items[1].done, 3);
+    expect(done(), 3);
     await tester.tap(find.text('Undo'));
     await tester.pump();
-    expect(w.items[1].done, 2);
+    expect(done(), 2);
     await tester.pumpWidget(const SizedBox());
   });
 

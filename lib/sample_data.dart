@@ -263,6 +263,7 @@ Map<String, List<Json>> sampleData(DateTime now) {
           id: 'today-$id',
           clientId: id,
           planId: client.planId!,
+          dayIndex: 0,
           dayName: day.name,
           startedAt: started,
           current: finished,
