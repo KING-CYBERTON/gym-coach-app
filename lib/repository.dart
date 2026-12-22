@@ -8,7 +8,7 @@ typedef Json = Map<String, dynamic>;
 /// All records of one collection, as they are now.
 typedef Snapshot = ({String collection, List<Json> records});
 
-const collections = ['exercises', 'plans', 'clients', 'workouts'];
+const collections = ['exercises', 'plans', 'clients', 'workouts', 'foodPlans'];
 
 /// Where records are kept: on this device for the trial, or in Firestore for
 /// people who are logged in.
@@ -74,7 +74,7 @@ class MemoryRepository implements Repository {
 class LocalRepository extends MemoryRepository {
   LocalRepository._(super.data);
 
-  static const _key = 'gym_coach_v2';
+  static const _key = 'gym_coach_v3';
 
   static Future<LocalRepository> open(Map<String, List<Json>> samples) async {
     try {

@@ -116,6 +116,39 @@ void main() {
     expect(find.text('First week · Week 1'), findsOneWidget);
   });
 
+  testWidgets('a meal the instructor adds shows on the menu', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Open as the instructor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clients'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Joy Akinyi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No food plan yet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calories a day'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '1000');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('very low for most adults'), findsOneWidget);
+    await tester.tap(find.text('Add a meal'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Uji');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add meal'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Joy Akinyi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Food'));
+    await tester.pumpAndSettle();
+    expect(find.text('1,000'), findsOneWidget);
+    expect(find.text('Uji'), findsOneWidget);
+  });
+
   testWidgets('the main screens fit with large text', (tester) async {
     await open(tester, textScale: 1.6);
     await tester.tap(find.text('Open as the instructor'));
@@ -125,6 +158,16 @@ void main() {
       await tester.pumpAndSettle();
     }
     await tester.tap(find.text('Faith Wanjiru'));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('Finish workout early'))).pop();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Brian Otieno'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Brian Otieno'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Food'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

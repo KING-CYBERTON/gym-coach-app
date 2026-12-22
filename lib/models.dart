@@ -361,6 +361,101 @@ class Workout {
   );
 }
 
+enum MealTime {
+  breakfast('Breakfast'),
+  morning('Morning snack'),
+  lunch('Lunch'),
+  afternoon('Afternoon snack'),
+  dinner('Dinner');
+
+  const MealTime(this.label);
+  final String label;
+}
+
+class Meal {
+  const Meal({
+    required this.id,
+    required this.time,
+    required this.food,
+    this.calories = 0,
+    this.days = const {},
+  });
+
+  final String id;
+  final MealTime time;
+  final String food;
+
+  /// Zero when the instructor didn't give a number.
+  final int calories;
+
+  /// Weekdays as in [DateTime.weekday], Monday is 1. Empty means every day.
+  final Set<int> days;
+
+  bool isOn(DateTime day) => days.isEmpty || days.contains(day.weekday);
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'time': time.name,
+    'food': food,
+    'calories': calories,
+    'days': [...days]..sort(),
+  };
+
+  factory Meal.fromJson(Map<String, dynamic> j) => Meal(
+    id: j['id'],
+    time: MealTime.values.byName(j['time']),
+    food: j['food'],
+    calories: j['calories'],
+    days: {...(j['days'] as List).cast<int>()},
+  );
+}
+
+/// What one client should eat. Has the same id as the client.
+class FoodPlan {
+  FoodPlan({
+    required this.id,
+    this.calories = 0,
+    this.advice = '',
+    List<Meal>? meals,
+  }) : meals = meals ?? [];
+
+  final String id;
+
+  /// The daily target. Zero means none is set.
+  int calories;
+  String advice;
+  final List<Meal> meals;
+
+  bool get isEmpty => calories == 0 && advice.isEmpty && meals.isEmpty;
+
+  /// That day's meals, from breakfast to dinner.
+  List<Meal> mealsOn(DateTime day) => [
+    for (final time in MealTime.values)
+      ...meals.where((m) => m.time == time && m.isOn(day)),
+  ];
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'calories': calories,
+    'advice': advice,
+    'meals': [for (final m in meals) m.toJson()],
+  };
+
+  factory FoodPlan.fromJson(Map<String, dynamic> j) => FoodPlan(
+    id: j['id'],
+    calories: j['calories'],
+    advice: j['advice'],
+    meals: [
+      for (final m in j['meals'] as List)
+        Meal.fromJson(Map<String, dynamic>.from(m)),
+    ],
+  );
+}
+
+/// "1,800"
+String formatNumber(int n) =>
+    '$n'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
+
 String formatKg(double kg) =>
     '${kg == kg.roundToDouble() ? kg.toStringAsFixed(0) : kg.toStringAsFixed(1)} kg';
 

@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/client_login.dart';
 import '../widgets/common.dart';
 import '../widgets/plate.dart';
+import 'food_screen.dart';
 
 const _months = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', //
@@ -124,8 +125,9 @@ class ClientScreen extends StatelessWidget {
           ],
           if (AccountScope.maybeOf(context) case final account?)
             ClientLogin(client: c, account: account),
+          _FoodSection(client: c),
           SectionTitle(
-            'Plan',
+            'Workout plan',
             action: TextButton(
               onPressed: () => _choosePlan(context, store, c),
               child: Text(plan == null ? 'Choose a plan' : 'Change plan'),
@@ -224,6 +226,51 @@ class ClientScreen extends StatelessWidget {
       ),
     );
     if (id != null) store.assignPlan(c, id);
+  }
+}
+
+class _FoodSection extends StatelessWidget {
+  const _FoodSection({required this.client});
+
+  final Client client;
+
+  @override
+  Widget build(BuildContext context) {
+    final food = StoreScope.of(context).foodPlan(client.id);
+    final empty = food == null || food.isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Food'),
+        Card(
+          child: ListTile(
+            title: Text(
+              empty
+                  ? 'No food plan yet'
+                  : food.calories == 0
+                  ? 'No calorie target'
+                  : '${formatNumber(food.calories)} calories a day',
+            ),
+            subtitle: Text(
+              empty
+                  ? 'Set calories, meals and advice'
+                  : switch (food.meals.length) {
+                      0 => 'No meals yet',
+                      1 => '1 meal',
+                      final n => '$n meals',
+                    },
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => FoodPlanScreen(clientId: client.id),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

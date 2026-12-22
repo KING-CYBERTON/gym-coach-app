@@ -2,8 +2,8 @@ rules_version = '2';
 
 // Who can open what:
 // - An instructor owns the gym whose id is their own login id.
-// - A client can read their own details and workouts, and the gym's plans and
-//   exercises, and can record their own sets. Nothing else.
+// - A client can read their own details, food plan and workouts, and the gym's
+//   plans and exercises, and can record their own sets. Nothing else.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -65,7 +65,7 @@ service cloud.firestore {
       allow read, create, update: if owns(gymId);
 
       match /{name}/{id} {
-        allow read, write: if name in ['exercises', 'plans', 'clients', 'workouts']
+        allow read, write: if name in ['exercises', 'plans', 'clients', 'workouts', 'foodPlans']
           && owns(gymId);
       }
 
@@ -76,6 +76,10 @@ service cloud.firestore {
         allow read: if isClientOf(gymId);
       }
       match /clients/{id} {
+        allow get: if isClientOf(gymId) && me().clientId == id;
+      }
+      // A food plan has the id of the client it is for.
+      match /foodPlans/{id} {
         allow get: if isClientOf(gymId) && me().clientId == id;
       }
       match /workouts/{id} {

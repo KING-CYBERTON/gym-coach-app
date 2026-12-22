@@ -288,7 +288,88 @@ Map<String, List<Json>> sampleData(DateTime now) {
       }(),
   ];
 
+  final foodPlans = [
+    FoodPlan(
+      id: 'brian',
+      calories: 2200,
+      advice: 'Drink water through the day. Eat within two hours of training.',
+      meals: const [
+        Meal(
+          id: 'b1',
+          time: MealTime.breakfast,
+          food: '2 boiled eggs, 2 slices of brown bread, tea with little sugar',
+          calories: 420,
+        ),
+        Meal(
+          id: 'b2',
+          time: MealTime.morning,
+          food: '1 banana and a handful of groundnuts',
+          calories: 280,
+        ),
+        Meal(
+          id: 'b3',
+          time: MealTime.lunch,
+          food: 'Githeri with avocado and kachumbari',
+          calories: 620,
+          days: {1, 3, 5, 7},
+        ),
+        Meal(
+          id: 'b4',
+          time: MealTime.lunch,
+          food: 'Rice, beans and sukuma wiki',
+          calories: 600,
+          days: {2, 4, 6},
+        ),
+        Meal(
+          id: 'b5',
+          time: MealTime.afternoon,
+          food: 'Plain yoghurt and a mango',
+          calories: 230,
+        ),
+        Meal(
+          id: 'b6',
+          time: MealTime.dinner,
+          food: 'Small ugali, grilled tilapia and sukuma wiki',
+          calories: 610,
+        ),
+      ],
+    ),
+    FoodPlan(
+      id: 'kevin',
+      calories: 1900,
+      advice:
+          'Half the plate vegetables at lunch and dinner. No soda on weekdays.',
+      meals: const [
+        Meal(
+          id: 'k1',
+          time: MealTime.breakfast,
+          food: 'Oat porridge with a banana',
+          calories: 380,
+        ),
+        Meal(
+          id: 'k2',
+          time: MealTime.lunch,
+          food: 'Chapati, ndengu and cabbage',
+          calories: 640,
+        ),
+        Meal(
+          id: 'k3',
+          time: MealTime.afternoon,
+          food: '2 boiled eggs',
+          calories: 150,
+        ),
+        Meal(
+          id: 'k4',
+          time: MealTime.dinner,
+          food: 'Grilled chicken, sweet potato and spinach',
+          calories: 600,
+        ),
+      ],
+    ),
+  ];
+
   return {
+    'foodPlans': [for (final f in foodPlans) f.toJson()],
     'exercises': [for (final e in exercises) e.toJson()],
     'plans': [for (final p in plans) p.toJson()],
     'clients': [for (final c in clients) c.toJson()],

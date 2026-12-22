@@ -26,17 +26,15 @@ class FirestoreRepository implements Repository {
     _all('exercises', _gym.collection('exercises')),
     _all('plans', _gym.collection('plans')),
     if (clientId case final id?) ...[
-      _gym
-          .collection('clients')
-          .doc(id)
-          .snapshots()
-          .map((d) => (collection: 'clients', records: [?d.data()])),
+      _one('clients', id),
+      _one('foodPlans', id),
       _all(
         'workouts',
         _gym.collection('workouts').where('clientId', isEqualTo: id),
       ),
     ] else ...[
       _all('clients', _gym.collection('clients')),
+      _all('foodPlans', _gym.collection('foodPlans')),
       // Older workouts aren't on any screen yet, and every one read costs.
       // Five weeks is enough to know which plan day comes next.
       _all(
@@ -53,6 +51,12 @@ class FirestoreRepository implements Repository {
       ),
     ],
   ]);
+
+  Stream<Snapshot> _one(String name, String id) => _gym
+      .collection(name)
+      .doc(id)
+      .snapshots()
+      .map((d) => (collection: name, records: [?d.data()]));
 
   Stream<Snapshot> _all(String name, Query<Json> query) =>
       query.snapshots().map(

@@ -150,4 +150,34 @@ void main() {
     expect(again.todaysWorkout('brian')!.toJson(), w().toJson());
     expect(again.clients.length, 10);
   });
+
+  test("a client's menu follows the day of the week, in meal order", () {
+    final food = store.foodPlan('brian')!;
+    final tuesday = food.mealsOn(DateTime(2026, 12, 22));
+    final wednesday = food.mealsOn(DateTime(2026, 12, 23));
+    expect(tuesday.map((m) => m.time), MealTime.values);
+    expect(tuesday[2].food, startsWith('Rice'));
+    expect(wednesday[2].food, startsWith('Githeri'));
+  });
+
+  test("copied food can be changed without touching the original", () async {
+    store.copyFood(from: 'brian', to: 'joy');
+    store.updateFood('joy', (p) => p.meals.clear());
+    await pumpEventQueue();
+    expect(store.foodPlan('joy')!.calories, 2200);
+    expect(store.foodPlan('joy')!.meals, isEmpty);
+    expect(store.foodPlan('brian')!.meals, hasLength(6));
+  });
+
+  test('deleting a client deletes their food plan', () {
+    store.deleteClient(store.client('brian')!);
+    expect(store.foodPlan('brian'), isNull);
+    expect(repo.everything['foodPlans'], hasLength(1));
+  });
+
+  test('numbers are easy to read', () {
+    expect(formatNumber(950), '950');
+    expect(formatNumber(2200), '2,200');
+    expect(formatNumber(12000), '12,000');
+  });
 }
