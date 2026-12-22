@@ -15,6 +15,9 @@ concurrency:
 jobs:
   app:
     runs-on: ubuntu-latest
+    env:
+      # Where the app reports problems. Not a secret: it can only add reports.
+      SENTRY_DSN: https://c98c3b879cad733da1f115131afb987a@o4511507891879936.ingest.us.sentry.io/4512646637682688
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +55,7 @@ jobs:
           key: gradle-${{ hashFiles('pubspec.lock', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
       # One file per phone type, which keeps each download small.
-      - run: flutter build apk --release --target-platform android-arm64,android-arm --split-per-abi --build-number ${{ github.run_number }}
+      - run: flutter build apk --release --target-platform android-arm64,android-arm --split-per-abi --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN
       - uses: actions/upload-artifact@v7
         with:
           name: gym-coach-android
