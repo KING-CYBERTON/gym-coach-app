@@ -187,4 +187,69 @@ void main() {
     expect(Move.guess('Skipping rope'), isNull);
     expect(store.exercises.where((e) => e.move == null), isEmpty);
   });
+
+  group('exercise videos unlock', () {
+    Set<String> inPlan(String id) => {
+      for (final d in store.plan(id)!.days)
+        for (final i in d.items) i.exerciseId,
+    };
+
+    test('with the plan, and stay open after moving on', () {
+      final c = startedOn(now);
+      store.assignPlan(c, 'starter');
+      final first = inPlan('starter');
+      expect(store.client('x')!.unlocked, first);
+
+      final next = store.plans.firstWhere((p) => p.id != 'starter').id;
+      store.assignPlan(c, next);
+      expect(store.client('x')!.unlocked, first.union(inPlan(next)));
+    });
+
+    test('when an exercise is added to a plan someone is on', () {
+      store.assignPlan(startedOn(now), 'starter');
+      store.saveExercise(Exercise(id: 'new', name: 'Burpees'));
+      expect(store.client('x')!.unlocked, isNot(contains('new')));
+      store.updatePlan(
+        'starter',
+        (p) => p.days.first.items.add(
+          PlanItem(id: 'i', exerciseId: 'new', target: const Target()),
+        ),
+      );
+      expect(store.client('x')!.unlocked, contains('new'));
+    });
+
+    test('for clients who had their plan before videos existed', () {
+      final brian = store.client('brian')!;
+      expect(brian.unlocked, isEmpty);
+      final e = store.exercise(inPlan(brian.planId!).first)!;
+      store.saveExercise(e..videoPath = 'somewhere');
+      expect(store.client('brian')!.unlocked, contains(e.id));
+    });
+  });
+
+  group('monthly payments', () {
+    Client paid(DateTime due) {
+      store.setDueDate(startedOn(now), due);
+      return store.client('x')!;
+    }
+
+    test('the due day itself is still paid for', () {
+      final c = paid(DateTime(2027, 1, 10));
+      expect(c.paidOn(DateTime(2027, 1, 10, 23, 59)), isTrue);
+      expect(c.paidOn(DateTime(2027, 1, 11)), isFalse);
+      expect(Client.fromJson(c.toJson()).dueDate, DateTime(2027, 1, 10));
+    });
+
+    test('paying early keeps the days left, paying late starts today', () {
+      store.markMonthPaid(paid(DateTime(2026, 12, 25)));
+      expect(store.client('x')!.dueDate, DateTime(2027, 1, 25));
+      store.markMonthPaid(paid(DateTime(2026, 12, 1)));
+      expect(store.client('x')!.dueDate, DateTime(2027, 1, 22));
+    });
+
+    test('a month from the 31st ends on the last day', () {
+      expect(monthAfter(DateTime(2027, 1, 31)), DateTime(2027, 2, 28));
+      expect(monthAfter(DateTime(2026, 12, 31)), DateTime(2027, 1, 31));
+    });
+  });
 }

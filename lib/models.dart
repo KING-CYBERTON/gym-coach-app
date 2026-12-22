@@ -36,6 +36,12 @@ int _fullMonthsBetween(DateTime a, DateTime b) {
   return b.day >= anniversary ? months : months - 1;
 }
 
+/// The same day next month, or the month's last day when it is shorter.
+DateTime monthAfter(DateTime d) {
+  final lastDay = DateTime(d.year, d.month + 2, 0).day;
+  return DateTime(d.year, d.month + 1, d.day > lastDay ? lastDay : d.day);
+}
+
 class Client {
   Client({
     required this.id,
@@ -45,8 +51,11 @@ class Client {
     this.injuries = '',
     this.planId,
     this.inviteCode,
+    this.paidUntil,
     Map<String, Target>? overrides,
-  }) : overrides = overrides ?? {};
+    Set<String>? unlocked,
+  }) : overrides = overrides ?? {},
+       unlocked = unlocked ?? {};
 
   final String id;
   String name;
@@ -58,8 +67,29 @@ class Client {
   /// The code this client signs up with to see their own plan.
   String? inviteCode;
 
+  /// When the last month the instructor marked as paid runs out: the end of
+  /// [dueDate]. Null until the first payment. `storage.rules` keeps the
+  /// exercise videos closed after it.
+  DateTime? paidUntil;
+
+  bool paidOn(DateTime moment) => paidUntil?.isAfter(moment) ?? false;
+
+  /// The day the next payment is due, which is still paid for.
+  DateTime? get dueDate => switch (paidUntil) {
+    null => null,
+    final d => DateTime(d.year, d.month, d.day - 1),
+  };
+
+  set dueDate(DateTime? day) => paidUntil = day == null
+      ? null
+      : DateTime(day.year, day.month, day.day + 1);
+
   /// Changes made for this client only, keyed by [PlanItem.id].
   final Map<String, Target> overrides;
+
+  /// Exercises from every plan this client has been on. `storage.rules` opens
+  /// only these exercises' videos to them, so earlier stages stay open.
+  final Set<String> unlocked;
 
   Stage stageOn(DateTime day) {
     final months = _fullMonthsBetween(startDate, day);
@@ -84,7 +114,10 @@ class Client {
     'startDate': startDate.toIso8601String(),
     'planId': planId,
     'inviteCode': inviteCode,
+    // A number, so the security rules can compare it with the time.
+    'paidUntil': paidUntil?.millisecondsSinceEpoch,
     'overrides': {for (final e in overrides.entries) e.key: e.value.toJson()},
+    'unlocked': [...unlocked],
   };
 
   factory Client.fromJson(Map<String, dynamic> j) => Client(
@@ -95,10 +128,15 @@ class Client {
     startDate: DateTime.parse(j['startDate']),
     planId: j['planId'],
     inviteCode: j['inviteCode'],
+    paidUntil: switch (j['paidUntil']) {
+      final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+      _ => null,
+    },
     overrides: {
       for (final e in (j['overrides'] as Map).entries)
         e.key as String: Target.fromJson(Map<String, dynamic>.from(e.value)),
     },
+    unlocked: {...?(j['unlocked'] as List?)?.cast<String>()},
   );
 }
 
@@ -133,7 +171,7 @@ class Exercise {
     required this.id,
     required this.name,
     this.note = '',
-    this.videoUrl = '',
+    this.videoPath = '',
     this.timed = false,
     this.move,
   });
@@ -141,7 +179,12 @@ class Exercise {
   final String id;
   String name;
   String note;
-  String videoUrl;
+
+  /// Where the instructor's own clip is stored. Not a link: opening it goes
+  /// through the security rules.
+  String videoPath;
+
+  bool get hasVideo => videoPath.isNotEmpty;
 
   /// Held for seconds instead of counted in reps, like a plank.
   bool timed;
@@ -154,7 +197,7 @@ class Exercise {
     'name': name,
     'move': move?.name,
     'note': note,
-    'videoUrl': videoUrl,
+    'videoPath': videoPath,
     'timed': timed,
   };
 
@@ -162,7 +205,7 @@ class Exercise {
     id: j['id'],
     name: j['name'],
     note: j['note'],
-    videoUrl: j['videoUrl'],
+    videoPath: j['videoPath'] ?? '',
     timed: j['timed'],
     // Exercises saved before there were animations have no choice stored.
     move: j.containsKey('move')

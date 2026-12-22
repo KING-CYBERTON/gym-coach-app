@@ -244,6 +244,12 @@ Map<String, List<Json>> sampleData(DateTime now) {
     ),
   ];
 
+  // Everyone has paid except Grace, who is new. Amina is three days late.
+  for (final c in clients) {
+    if (c.id == 'grace') continue;
+    c.dueDate = c.id == 'amina' ? ago(3) : ago(-12);
+  }
+
   // How far each person is: exercises finished, then sets done on the next one.
   const progress = {
     'brian': (1, 0),

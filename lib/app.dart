@@ -1,3 +1,5 @@
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
@@ -11,6 +13,7 @@ import 'screens/sign_in_screen.dart';
 import 'screens/trial_screen.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'videos.dart';
 import 'widgets/common.dart';
 
 class AccountScope extends InheritedNotifier<Account> {
@@ -149,6 +152,11 @@ class _Loading extends StatelessWidget {
   );
 }
 
+/// Phones only. In a browser Firebase fetches files through a link that works
+/// anywhere, and the page can't stop anyone saving the video. Browser tests
+/// against the emulator still play them.
+const _playsVideos = !kIsWeb || bool.hasEnvironment('EMULATOR');
+
 /// The gym's own data, for whoever is logged in.
 class _Session extends StatefulWidget {
   const _Session({super.key, required this.account, required this.profile});
@@ -169,6 +177,9 @@ class _SessionState extends State<_Session> {
       gymId: widget.profile.gymId,
       clientId: widget.profile.clientId,
     ),
+    videos: _playsVideos
+        ? FirebaseVideos(FirebaseStorage.instance, gymId: widget.profile.gymId)
+        : null,
   );
 
   @override

@@ -4,16 +4,29 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 
 import 'models.dart';
+import 'report.dart';
 import 'repository.dart';
 import 'sample_data.dart';
+import 'video_queue.dart';
+import 'videos.dart';
 
 /// Holds the data on screen and the rules for changing it.
 class Store extends ChangeNotifier {
-  Store(this._repo, {DateTime Function()? now}) : now = now ?? DateTime.now {
+  Store(
+    this._repo, {
+    DateTime Function()? now,
+    this.videos,
+    VideoQueue Function(Videos, void Function(String, String))? queue,
+  }) : now = now ?? DateTime.now {
+    if (videos case final v?) {
+      waitingVideos = queue == null
+          ? VideoQueue(v, onSent: _videoSent)
+          : queue(v, _videoSent);
+    }
     _sub = _repo.watch().listen(
       _onSnapshot,
-      onError: (Object e) {
-        debugPrint('Loading failed: $e');
+      onError: (Object e, StackTrace s) {
+        report('Loading', e, s);
         problem = "Can't load the gym's data.";
         notifyListeners();
       },
@@ -22,6 +35,12 @@ class Store extends ChangeNotifier {
 
   final Repository _repo;
   final DateTime Function() now;
+
+  /// Null in the trial, where there is nowhere to keep them.
+  final Videos? videos;
+
+  /// New clips on their way to [videos].
+  VideoQueue? waitingVideos;
 
   final Map<String, Client> _clients = {};
   final Map<String, Exercise> _exercises = {};
@@ -62,11 +81,13 @@ class Store extends ChangeNotifier {
     }
     _arrived.add(s.collection);
     notifyListeners();
+    if (ready) waitingVideos?.start();
   }
 
   @override
   void dispose() {
     _sub.cancel();
+    waitingVideos?.dispose();
     super.dispose();
   }
 
@@ -84,8 +105,8 @@ class Store extends ChangeNotifier {
   }
 
   void _send(Future<void> change) => unawaited(
-    change.catchError((Object e) {
-      debugPrint('Saving failed: $e');
+    change.catchError((Object e, StackTrace s) {
+      report('Saving', e, s);
       problem = "A change couldn't be saved.";
       notifyListeners();
     }),
@@ -188,7 +209,21 @@ class Store extends ChangeNotifier {
 
   void saveClient(Client c) {
     _clients[c.id] = c;
+    c.unlocked.addAll(_exercisesIn(plan(c.planId)));
     _put('clients', c.id, c.toJson());
+  }
+
+  static Set<String> _exercisesIn(Plan? p) => {
+    for (final d in p?.days ?? const <PlanDay>[])
+      for (final i in d.items) i.exerciseId,
+  };
+
+  /// Opens a changed plan's exercise videos to the clients who are on it.
+  void _unlockFor(Plan p) {
+    final exercises = _exercisesIn(p);
+    for (final c in clientsOn(p)) {
+      if (!c.unlocked.containsAll(exercises)) saveClient(c);
+    }
   }
 
   void assignPlan(Client client, String? planId) {
@@ -198,6 +233,17 @@ class Store extends ChangeNotifier {
       c.overrides.clear();
     }
     saveClient(c);
+  }
+
+  /// Adds a month. Paying early doesn't lose days, and paying late counts from
+  /// today.
+  void markMonthPaid(Client client) {
+    final c = _clients[client.id] ?? client;
+    setDueDate(c, monthAfter(c.paidOn(now()) ? c.dueDate! : dateOnly(now())));
+  }
+
+  void setDueDate(Client client, DateTime? day) {
+    saveClient((_clients[client.id] ?? client)..dueDate = day);
   }
 
   void setInviteCode(Client client, String code) {
@@ -246,16 +292,36 @@ class Store extends ChangeNotifier {
   void saveExercise(Exercise e) {
     _exercises[e.id] = e;
     _put('exercises', e.id, e.toJson());
+    // Clients who got their plan before videos existed have nothing unlocked.
+    if (e.videoPath.isNotEmpty) plansUsing(e).forEach(_unlockFor);
   }
 
   void deleteExercise(Exercise e) {
     _exercises.remove(e.id);
     _remove('exercises', e.id);
+    if (e.videoPath.isNotEmpty) removeVideo(e.videoPath);
+    waitingVideos?.remove(e.id);
   }
+
+  void _videoSent(String exerciseId, String path) {
+    final e = _exercises[exerciseId];
+    if (e == null) return removeVideo(path);
+    final before = e.videoPath;
+    saveExercise(e..videoPath = path);
+    if (before.isNotEmpty) removeVideo(before);
+  }
+
+  /// A file left behind only costs a little space, so this fails quietly.
+  void removeVideo(String path) => unawaited(
+    videos?.remove(path).catchError((Object e, StackTrace s) {
+      report('Removing a video', e, s);
+    }),
+  );
 
   void savePlan(Plan p) {
     _plans[p.id] = p;
     _put('plans', p.id, p.toJson());
+    _unlockFor(p);
   }
 
   void updatePlan(String id, void Function(Plan plan) change) {

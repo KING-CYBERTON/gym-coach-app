@@ -1,4 +1,4 @@
-// Checks firestore.rules: who can open and change what.
+// Checks firestore.rules and storage.rules: who can open and change what.
 // Needs Java. Run `npm install`, then `npm test`.
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, test } from 'node:test';
@@ -11,6 +11,9 @@ import {
   collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc,
   where, writeBatch,
 } from 'firebase/firestore';
+import {
+  deleteObject, getBytes, getDownloadURL, listAll, ref, uploadBytes,
+} from 'firebase/storage';
 
 let env;
 const as = (uid) => env.authenticatedContext(uid).firestore();
@@ -19,6 +22,7 @@ before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-gym-coach',
     firestore: { rules: readFileSync('../firestore.rules', 'utf8') },
+    storage: { rules: readFileSync('../storage.rules', 'utf8') },
   });
 });
 after(() => env.cleanup());
@@ -35,7 +39,8 @@ beforeEach(async () => {
     await put('gyms/coach', { name: 'Gym' });
     await put('gyms/coach/plans/p1', { id: 'p1' });
     await put('gyms/coach/exercises/e1', { id: 'e1' });
-    await put('gyms/coach/clients/c-amy', { id: 'c-amy', injuries: 'knee' });
+    await put('gyms/coach/clients/c-amy', { id: 'c-amy', injuries: 'knee', unlocked: ['e1'],
+      paidUntil: Date.now() + 86400000 });
     await put('gyms/coach/clients/c-ben', { id: 'c-ben', injuries: 'back' });
     await put('gyms/coach/workouts/w-amy', workout('w-amy', 'c-amy'));
     await put('gyms/coach/workouts/w-ben', workout('w-ben', 'c-ben'));
@@ -140,4 +145,51 @@ test('only the gym\'s instructor makes and deletes its codes', async () => {
   await no(setDoc(doc(as('amy'), 'invites/OTHERCOD'), code));
   await no(deleteDoc(doc(as('rival'), 'invites/BENBENBB')));
   await yes(deleteDoc(doc(as('coach'), 'invites/BENBENBB')));
+});
+
+const video = (uid, path) => ref(
+  (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).storage(), path);
+const clip = new Uint8Array([1, 2, 3]);
+const mp4 = { contentType: 'video/mp4' };
+
+test('a video opens only for clients whose plan has reached the exercise', async () => {
+  const e1 = 'gyms/coach/videos/e1/a';
+  const e2 = 'gyms/coach/videos/e2/a';
+  await yes(uploadBytes(video('coach', e1), clip, mp4));
+  await yes(uploadBytes(video('coach', e2), clip, mp4));
+  await yes(getDownloadURL(video('coach', e2)));
+  await yes(getDownloadURL(video('amy', e1)));
+  await no(getDownloadURL(video('amy', e2)));
+  await no(getDownloadURL(video('rival', e1)));
+  await no(getDownloadURL(video('stranger', e1)));
+  await no(getDownloadURL(video(null, e1)));
+  await no(listAll(video('amy', 'gyms/coach/videos/e2')));
+});
+
+test('videos close when the paid month runs out', async () => {
+  const path = 'gyms/coach/videos/e1/a';
+  await yes(uploadBytes(video('coach', path), clip, mp4));
+  const pay = (paidUntil) => updateDoc(
+    doc(as('coach'), 'gyms/coach/clients/c-amy'), { paidUntil });
+  await yes(getBytes(video('amy', path)));
+  await yes(pay(Date.now() - 1000));
+  await no(getBytes(video('amy', path)));
+  await yes(pay(null));
+  await no(getBytes(video('amy', path)));
+  await yes(getBytes(video('coach', path)));
+});
+
+test('only the instructor adds and removes videos', async () => {
+  const path = 'gyms/coach/videos/e1/b';
+  await no(uploadBytes(video('amy', path), clip, mp4));
+  await no(uploadBytes(video('rival', path), clip, mp4));
+  await no(uploadBytes(video('coach', path), clip, { contentType: 'text/html' }));
+  await yes(uploadBytes(video('coach', path), clip, mp4));
+  await no(deleteObject(video('amy', path)));
+  await yes(deleteObject(video('coach', path)));
+});
+
+test('a client cannot unlock a video for themselves', async () => {
+  await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { unlocked: ['e1', 'e2'] }));
+  await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { paidUntil: 9e15 }));
 });

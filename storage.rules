@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// Exercise videos. The instructor adds and removes them. A client can open one
+// only while they are marked as paid, and only when the instructor's app has
+// unlocked that exercise for them, which happens when they get a plan that
+// includes it.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /gyms/{gymId}/videos/{exerciseId}/{file} {
+      function owns() {
+        return request.auth != null && request.auth.uid == gymId;
+      }
+      function me() {
+        return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      }
+      function unlocked() {
+        let clientId = me().clientId;
+        return me().gymId == gymId
+          && clientId != null
+          && opensFor(firestore.get(/databases/(default)/documents/gyms/$(gymId)/clients/$(clientId)).data);
+      }
+      function opensFor(client) {
+        return exerciseId in client.unlocked
+          && client.paidUntil > request.time.toMillis();
+      }
+
+      allow get: if owns() || (request.auth != null && unlocked());
+      allow create: if owns()
+        && request.resource.size < 100 * 1024 * 1024
+        && request.resource.contentType.matches('video/.*');
+      allow delete: if owns();
+    }
+  }
+}
