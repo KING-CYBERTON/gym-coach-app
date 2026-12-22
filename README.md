@@ -29,8 +29,9 @@ flutter pub get
 flutter run
 ```
 
-Before committing: `flutter analyze`, `flutter test`, and `npm test` in
-`rules_test` when `firestore.rules` changed (needs Node and Java 25).
+Before committing: `flutter analyze`, `flutter test`, `npm test` in
+`rules_test` when `firestore.rules` changed, and `npm test` in `functions` when
+the payment code changed (both need Node and Java 25).
 
 ## Firebase
 
@@ -47,6 +48,55 @@ To work without touching real data, run
 `firebase emulators:start --only auth,firestore` and
 `flutter run --dart-define=EMULATOR=localhost`.
 
+## The monthly fee, by M-Pesa
+
+A gym pays the monthly fee to the Paybill from the M-Pesa menu, outside the
+app. Each gym has its own six-digit account number.
+
+1. Safaricom reports the payment to the `paymentIn` function.
+2. The function matches the account number and adds a month to that gym.
+3. The instructor's app sees the new date straight away.
+
+- A new gym starts with 30 free days.
+- After the due date there are 3 more days. Then the instructor can't add or
+  change clients, plans, exercises or food until they pay. They can still see
+  everything, and workouts carry on.
+- Paying less than a month's fee is kept until it adds up to a month. Paying
+  for several months at once works.
+- A payment with a wrong account number is kept in `payments` with no gym. The
+  instructor can use it by entering its M-Pesa code.
+- A Till has no account numbers, so with a Till every payment needs its code
+  entered. Use a Paybill if you can.
+- A payment that Safaricom reverses, or never reports, has to be put right by
+  hand in `billing` in the Firebase console.
+
+### Switching it on
+
+In `functions`, with the Blaze plan active:
+
+```
+npm ci
+npx firebase login
+npx firebase functions:secrets:set MPESA_CONSUMER_KEY --project gym-coach-dd1c5
+npx firebase functions:secrets:set MPESA_CONSUMER_SECRET --project gym-coach-dd1c5
+npx firebase functions:secrets:set PAYMENT_URL_TOKEN --project gym-coach-dd1c5
+npm run deploy
+npm run connect -- sandbox <test Paybill from the Daraja portal>
+```
+
+The first two come from the app you create on the
+[Daraja portal](https://developer.safaricom.co.ke). For `PAYMENT_URL_TOKEN`,
+paste the output of
+`node -e "console.log(crypto.randomBytes(32).toString('hex'))"`. The first
+deploy asks for the monthly price and saves it in
+`functions/.env.gym-coach-dd1c5`. To change the price, edit that file and
+deploy again. Then publish `firestore.rules`.
+
+**Going live:** set all three secrets again, with the live Daraja keys and a new
+`PAYMENT_URL_TOKEN`, so test payments can't count as real ones. Deploy, then run
+`npm run connect -- production <your Paybill>`. Safaricom accepts the live
+address once: changing it later means deleting it first on the Daraja portal.
+
 ## How the code is arranged
 
 | File | What it holds |
@@ -57,5 +107,6 @@ To work without touching real data, run
 | `lib/repository.dart` | Where data is saved, with the on-device trial |
 | `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
 | `firestore.rules` | Who can open and change what |
+| `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

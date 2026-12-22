@@ -50,3 +50,7 @@ app.*.map.json
 # Rules tests
 node_modules/
 *-debug.log
+
+# Payment backend
+.secret.local
+.env.local

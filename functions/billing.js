@@ -1,0 +1,154 @@
+// What a gym has paid, and until when it can use the app.
+//
+// - `billing/{gymId}` is what the instructor's app shows. Only this code writes
+//   it. `firestore.rules` stops edits after `locksAt`.
+// - `accounts/{number}` says which gym an account number belongs to.
+// - `payments/{M-Pesa code}` is every payment, once. `gymId` is null until the
+//   payment is matched to a gym.
+import { randomInt } from 'node:crypto';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+
+const DAY = 24 * 60 * 60 * 1000;
+const NAIROBI = 3 * 60 * 60 * 1000;
+
+/** Days after the due date before the app locks. */
+export const GRACE_DAYS = 3;
+const TRIES_A_DAY = 5;
+
+/** The same time next month in Nairobi, or the last day of a shorter month. */
+export function addMonths(date, months) {
+  const d = new Date(date.getTime() + NAIROBI);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return new Date(d.getTime() - NAIROBI);
+}
+
+/** Adds a payment to what a gym already has. Part payments wait as credit. */
+export function applyPayment(billing, cents, monthlyCents, now) {
+  const total = billing.creditCents + cents;
+  const months = Math.floor(total / monthlyCents);
+  const creditCents = total - months * monthlyCents;
+  if (months === 0) return { ...billing, creditCents };
+  // Paying late but before the lock counts from the due date. After the lock
+  // it counts from today, so nobody pays for days they couldn't use.
+  const from = now > billing.locksAt ? now : billing.paidUntil;
+  const paidUntil = addMonths(from, months);
+  return { creditCents, paidUntil, locksAt: lockAfter(paidUntil) };
+}
+
+const lockAfter = (paidUntil) => new Date(paidUntil.getTime() + GRACE_DAYS * DAY);
+
+/** People type account numbers with spaces and dashes. */
+export const cleanAccount = (typed) => String(typed ?? '').replace(/\D/g, '');
+
+/** Safaricom's confirmation, or null if it isn't one. */
+export function readPayment(body) {
+  const code = String(body?.TransID ?? '').trim().toUpperCase();
+  const cents = Math.round(Number(body?.TransAmount) * 100);
+  if (!/^[A-Z0-9]{8,20}$/.test(code) || !(cents > 0)) return null;
+  const t = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(body.TransTime);
+  const paidAt = new Date(t ? `${t[1]}-${t[2]}-${t[3]}T${t[4]}:${t[5]}:${t[6]}+03:00` : NaN);
+  return {
+    code,
+    cents,
+    typedAccount: String(body.BillRefNumber ?? '').slice(0, 50),
+    shortCode: String(body.BusinessShortCode ?? ''),
+    // For finding out who sent a payment that matches no gym.
+    payer: [body.FirstName, body.MiddleName, body.LastName].filter(Boolean).join(' ').slice(0, 100),
+    paidAt: Number.isNaN(paidAt.getTime()) ? null : paidAt,
+  };
+}
+
+export class Billing {
+  constructor(db, { monthlyCents, freeDays, now = () => new Date() }) {
+    if (!(monthlyCents > 0)) throw new Error('MONTHLY_KES must be more than 0');
+    Object.assign(this, { db, monthlyCents, freeDays, now });
+  }
+
+  #gym(id) { return this.db.collection('billing').doc(id); }
+  #account(number) { return this.db.collection('accounts').doc(number); }
+  #payment(code) { return this.db.collection('payments').doc(code); }
+
+  /** Gives a gym its account number and free days, the first time only. */
+  open(gymId) {
+    return this.db.runTransaction(async (tx) => {
+      if ((await tx.get(this.#gym(gymId))).exists) return;
+      let number;
+      do {
+        number = String(randomInt(100000, 1000000));
+      } while ((await tx.get(this.#account(number))).exists);
+      const paidUntil = new Date(this.now().getTime() + this.freeDays * DAY);
+      tx.create(this.#account(number), { gymId });
+      tx.create(this.#gym(gymId), {
+        account: number,
+        paidUntil,
+        locksAt: lockAfter(paidUntil),
+        creditCents: 0,
+        lastPayment: null,
+      });
+    });
+  }
+
+  async knows(typedAccount) {
+    const number = cleanAccount(typedAccount);
+    return number !== '' && (await this.#account(number).get()).exists;
+  }
+
+  /** Records a payment once, however many times Safaricom sends it. */
+  receive(payment) {
+    return this.db.runTransaction(async (tx) => {
+      const ref = this.#payment(payment.code);
+      const saved = await tx.get(ref);
+      if (saved.exists) return { repeated: true, gymId: saved.data().gymId };
+      const number = cleanAccount(payment.typedAccount);
+      const account = number && (await tx.get(this.#account(number))).data();
+      const gymId = account ? account.gymId : null;
+      if (gymId) this.#credit(tx, await tx.get(this.#gym(gymId)), payment);
+      tx.create(ref, { ...payment, gymId, receivedAt: FieldValue.serverTimestamp() });
+      return { repeated: false, gymId };
+    });
+  }
+
+  /** Uses a payment that matched no gym. Wrong codes are limited per day. */
+  claim(gymId, code) {
+    return this.db.runTransaction(async (tx) => {
+      const gym = await tx.get(this.#gym(gymId));
+      if (!gym.exists) return 'noBilling';
+      const today = new Date(this.now().getTime() + NAIROBI).toISOString().slice(0, 10);
+      const { wrongCodes } = gym.data();
+      const wrong = wrongCodes?.day === today ? wrongCodes.count : 0;
+      if (wrong >= TRIES_A_DAY) return 'tooMany';
+      const ref = this.#payment(code);
+      const payment = (await tx.get(ref)).data();
+      if (!payment || payment.gymId) {
+        // Trying a payment this gym already has is not a guess.
+        if (payment?.gymId !== gymId) {
+          tx.update(gym.ref, { wrongCodes: { day: today, count: wrong + 1 } });
+        }
+        return 'notFound';
+      }
+      this.#credit(tx, gym, payment);
+      tx.update(ref, { gymId, claimedAt: FieldValue.serverTimestamp() });
+      return 'claimed';
+    });
+  }
+
+  #credit(tx, gym, payment) {
+    const { creditCents, paidUntil, locksAt } = gym.data();
+    const after = applyPayment(
+      { creditCents, paidUntil: paidUntil.toDate(), locksAt: locksAt.toDate() },
+      payment.cents, this.monthlyCents, this.now(),
+    );
+    tx.update(gym.ref, {
+      ...after,
+      lastPayment: {
+        code: payment.code,
+        cents: payment.cents,
+        at: payment.paidAt ?? Timestamp.fromDate(this.now()),
+      },
+    });
+  }
+}

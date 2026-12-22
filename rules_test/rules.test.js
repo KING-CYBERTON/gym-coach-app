@@ -193,3 +193,33 @@ test('a client cannot unlock a video for themselves', async () => {
   await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { unlocked: ['e1', 'e2'] }));
   await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { paidUntil: 9e15 }));
 });
+
+test('a late monthly fee stops the instructor\'s edits and nothing else', async () => {
+  const fee = (locksAt) => env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), 'billing/coach'), { locksAt: new Date(locksAt) }));
+  const db = as('coach');
+  const edit = () => updateDoc(doc(db, 'gyms/coach/clients/c-amy'), { injuries: '' });
+  await yes(edit());
+  await fee(Date.now() + 60000);
+  await yes(edit());
+  await fee(Date.now() - 60000);
+  await no(edit());
+  await no(setDoc(doc(db, 'gyms/coach/plans/p2'), { id: 'p2' }));
+  await yes(getDocs(collection(db, 'gyms/coach/clients')));
+  await yes(updateDoc(doc(db, 'gyms/coach/workouts/w-amy'), { current: 1 }));
+  await yes(updateDoc(doc(as('amy'), 'gyms/coach/workouts/w-amy'), { current: 2 }));
+  await yes(setDoc(doc(as('rival'), 'gyms/rival/plans/p1'), { id: 'p1' }));
+  await yes(deleteDoc(doc(db, 'gyms/coach/plans/p1')));
+});
+
+test('an instructor sees their own fee and cannot change it', async () => {
+  await env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), 'billing/coach'), { locksAt: new Date(0) }));
+  await yes(getDoc(doc(as('coach'), 'billing/coach')));
+  await no(getDoc(doc(as('rival'), 'billing/coach')));
+  await no(getDoc(doc(as('amy'), 'billing/coach')));
+  await no(setDoc(doc(as('coach'), 'billing/coach'), { locksAt: new Date(9e12) }));
+  await no(deleteDoc(doc(as('coach'), 'billing/coach')));
+  await no(getDoc(doc(as('coach'), 'payments/TLM0000001')));
+  await no(setDoc(doc(as('coach'), 'accounts/123456'), { gymId: 'coach' }));
+});

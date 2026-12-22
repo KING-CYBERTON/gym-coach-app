@@ -2,6 +2,9 @@ rules_version = '2';
 
 // Who can open what:
 // - An instructor owns the gym whose id is their own login id.
+// - When a gym's monthly fee is late past the grace days, its instructor can
+//   still see and delete everything but not add or change plans, clients, food
+//   or exercises. Workouts carry on, so nobody is stopped mid-session.
 // - A client can read their own details, food plan and workouts, and the gym's
 //   plans and exercises, and can record their own sets. Nothing else.
 service cloud.firestore {
@@ -20,6 +23,15 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && me().gymId == gymId
         && me().clientId != null;
+    }
+
+    // Written only by the payment functions. A gym without one yet is open.
+    function locked(gymId) {
+      let path = /databases/$(database)/documents/billing/$(gymId);
+      return exists(path) && get(path).data.locksAt < request.time;
+    }
+    match /billing/{gymId} {
+      allow get: if owns(gymId);
     }
 
     // A login's role is written once, at sign-up, and can't be changed.
@@ -65,8 +77,11 @@ service cloud.firestore {
       allow read, create, update: if owns(gymId);
 
       match /{name}/{id} {
-        allow read, write: if name in ['exercises', 'plans', 'clients', 'workouts', 'foodPlans']
+        allow read, delete: if name in ['exercises', 'plans', 'clients', 'workouts', 'foodPlans']
           && owns(gymId);
+        allow create, update: if owns(gymId)
+          && (name == 'workouts'
+            || (name in ['exercises', 'plans', 'clients', 'foodPlans'] && !locked(gymId)));
       }
 
       match /exercises/{id} {
