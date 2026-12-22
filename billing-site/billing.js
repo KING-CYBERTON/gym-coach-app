@@ -6,7 +6,7 @@ import {
   sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {
-  collection, connectFirestoreEmulator, doc, getCountFromServer, getDoc, getFirestore,
+  collection, connectFirestoreEmulator, doc, getCountFromServer, getDoc, getDocs, getFirestore,
   onSnapshot, query, where,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import {
@@ -196,6 +196,7 @@ function render() {
   if (!locked) loadUsage();
 }
 
+// The same three numbers as in the app.
 let usageFor;
 async function loadUsage() {
   const gymId = auth.currentUser?.uid;
@@ -206,11 +207,15 @@ async function loadUsage() {
     const gym = doc(db, 'gyms', gymId);
     const [clients, workouts] = await Promise.all([
       getCountFromServer(collection(gym, 'clients')),
-      getCountFromServer(query(collection(gym, 'workouts'), where('startedAt', '>', since))),
+      getDocs(query(collection(gym, 'workouts'), where('startedAt', '>', since))),
     ]);
     if (usageFor !== gymId) return;
-    $('clients').textContent = clients.data().count;
-    $('workouts').textContent = workouts.data().count;
+    const sets = (workout) => workout.items.reduce((n, item) => n + item.done, 0);
+    // Checking in without marking a set isn't a workout.
+    const done = workouts.docs.map((d) => d.data()).filter((w) => sets(w) > 0);
+    $('workouts').textContent = done.length.toLocaleString('en-KE');
+    $('trained').textContent = `${new Set(done.map((w) => w.clientId)).size} of ${clients.data().count}`;
+    $('sets').textContent = done.reduce((n, w) => n + sets(w), 0).toLocaleString('en-KE');
   } catch {
     if (usageFor !== gymId) return;
     $('usage').hidden = true;
