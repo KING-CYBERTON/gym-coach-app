@@ -211,7 +211,7 @@ class FeeDetails extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         const Text(
-          'Manage your subscription on the Gym Coach website.',
+          'Manage your subscription at gymcoach.ayopa.co.ke.',
           style: TextStyle(fontSize: 16, color: inkSoft),
         ),
         const SectionTitle('Past payments'),

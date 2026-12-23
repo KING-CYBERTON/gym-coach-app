@@ -52,6 +52,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Paybill'), findsNothing);
+    expect(
+      find.text('Manage your subscription at gymcoach.ayopa.co.ke.'),
+      findsOneWidget,
+    );
   });
 
   test('the last payment stands in for a missing list', () {
