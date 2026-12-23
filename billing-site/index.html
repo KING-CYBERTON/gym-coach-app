@@ -3,84 +3,156 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gym Coach billing</title>
-  <meta name="description" content="Pay your Gym Coach monthly fee and see past payments.">
+  <title>Gym Coach: the app for gym instructors</title>
+  <meta name="description" content="See every client's exercise, reps and sets on one screen while you coach. For gym instructors in Kenya. 14 days free, then KES 300 a month by M-Pesa.">
+  <link rel="canonical" href="https://gymcoach.ayopa.co.ke/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://gymcoach.ayopa.co.ke/">
+  <meta property="og:title" content="Gym Coach: the app for gym instructors">
+  <meta property="og:description" content="See every client's exercise, reps and sets on one screen while you coach. 14 days free, then KES 300 a month.">
+  <meta property="og:image" content="https://gymcoach.ayopa.co.ke/img/share.png">
+  <meta property="og:image:width" content="1024">
+  <meta property="og:image:height" content="500">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.png">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="billing.js"></script>
+  <link rel="stylesheet" href="landing.css">
+  <script src="landing.js" defer></script>
 </head>
 <body>
-  <header>
-    <p class="brand">Gym Coach</p>
-    <button id="logout" class="quiet" hidden>Log out</button>
+  <!-- This page links to the billing page, so privacy.html and delete.html must
+       not link here. See delete.html. -->
+  <header class="wrap">
+    <a class="logo" href="./"><img src="img/logo.svg" alt="Gym Coach" width="164" height="36"></a>
+    <nav aria-label="Main">
+      <a class="far" href="#session">In a session</a>
+      <a class="far" href="#start">Getting started</a>
+      <a class="far" href="#price">Price</a>
+      <a href="billing">Pay monthly fee</a>
+    </nav>
   </header>
 
   <main>
-    <p id="loading" role="status">Loading…</p>
-    <noscript><p>This page needs JavaScript.</p></noscript>
-
-    <section id="login" hidden>
-      <h1>Pay your monthly fee</h1>
-      <p>Log in with the email and password you use in the Gym Coach app as an instructor.</p>
-      <form id="login-form">
-        <label for="email">Email</label>
-        <input id="email" type="email" autocomplete="username" required>
-        <label for="password">Password</label>
-        <input id="password" type="password" autocomplete="current-password" required>
-        <button type="submit">Log in</button>
-        <button type="button" id="forgot" class="quiet">Forgot password?</button>
-        <p id="login-note" class="note" role="status"></p>
-      </form>
+    <section class="hero">
+      <div class="wrap">
+        <div class="pitch">
+          <h1>Coach ten clients at once without mixing up their reps</h1>
+          <p>Gym Coach is an Android app for gym instructors. See each client's exercise, reps and sets on one screen, while every client follows their own workout on their own phone.</p>
+          <!-- When the app is on Google Play, point the two .button links that
+               open an email at its store page instead. -->
+          <p><a class="button" href="mailto:gymcoach@ayopa.co.ke?subject=Tell%20me%20when%20Gym%20Coach%20is%20out&amp;body=Hello%2C%20please%20tell%20me%20when%20I%20can%20install%20Gym%20Coach.%0A%0AMy%20name%3A%0AMy%20gym%3A">Tell me when it's out</a></p>
+          <p class="small">Coming to Google Play. 14 days free, then KES 300 a month.</p>
+        </div>
+        <div class="board">
+          <div class="bar">
+            <h2 id="board-title">6 training now</h2>
+            <button id="undo" type="button" disabled>Undo</button>
+          </div>
+          <ul id="clients" aria-labelledby="board-title"></ul>
+          <noscript><img src="img/board.webp" alt="Live board listing eight clients with their current exercise, reps and sets done." width="640" height="1249"></noscript>
+          <p id="board-note" class="small" role="status">Try it: tap a tick when a client finishes a set. These clients are made up.</p>
+        </div>
+      </div>
     </section>
 
-    <section id="problem" hidden>
-      <h1 id="problem-title"></h1>
-      <p id="problem-text"></p>
-      <button id="retry">Try again</button>
+    <section class="same">
+      <div class="wrap">
+        <h2>Same exercise, the right reps for each client</h2>
+        <p>A first week and a fourth month don't look the same. Clients follow the plan for their stage, and the app works out which week or month they're in.</p>
+        <ul id="barbell">
+          <li><svg viewBox="0 0 200 200" role="img" aria-label="3 reps"><circle class="disc" cx="100" cy="100" r="96"/><circle class="rim green" cx="100" cy="100" r="80" pathLength="300" stroke-dasharray="94 6"/><text x="100" y="128">3</text></svg><h3><span>Brian,</span> <span>week 1</span></h3><p><span>Goblet squat,</span> <span>4 kg</span></p></li>
+          <li><svg viewBox="0 0 200 200" role="img" aria-label="8 reps"><circle class="disc" cx="100" cy="100" r="96"/><circle class="rim yellow" cx="100" cy="100" r="80" pathLength="300" stroke-dasharray="94 6"/><text x="100" y="128">8</text></svg><h3><span>Kevin,</span> <span>week 3</span></h3><p><span>Goblet squat,</span> <span>10 kg</span></p></li>
+          <li><svg viewBox="0 0 200 200" role="img" aria-label="20 reps"><circle class="disc" cx="100" cy="100" r="96"/><circle class="rim red" cx="100" cy="100" r="80" pathLength="400" stroke-dasharray="94 6"/><text x="100" y="128">20</text></svg><h3><span>Faith,</span> <span>month 4</span></h3><p><span>Goblet squat,</span> <span>20 kg</span></p></li>
+        </ul>
+      </div>
     </section>
 
-    <div id="billing" hidden>
-      <section class="status">
-        <p id="gym"></p>
-        <h1><span id="due-label"></span> <span id="due" class="date"></span></h1>
-        <p id="due-note"></p>
-      </section>
+    <section id="session" class="phones">
+      <div class="wrap">
+        <div class="words">
+          <h2>On your phone</h2>
+          <h3>Change today's numbers on the spot</h3>
+          <p>Open a client to mark or undo a set, switch exercise, or change the reps and weight. Their injuries show at the top.</p>
+          <h3>Plan once for each stage</h3>
+          <p>Set the sets, reps, weight and rest for week 1, weeks 2 to 4, month 2, and month 3 and up. Start from four example plans, then adjust the numbers for any one client.</p>
+          <h3>Keep track of who has paid you</h3>
+          <p>Mark a client's month as paid and see when the next payment is due.</p>
+        </div>
+        <img src="img/details.webp" alt="One client's session with an injury note, sets done and buttons to change the numbers." width="640" height="1249" loading="lazy">
+        <img src="img/plan.webp" alt="A plan for weeks 2 to 4 with sets, reps, weight and rest for each exercise." width="640" height="1249" loading="lazy">
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Pay with M-Pesa</h2>
-        <dl>
-          <div><dt>Monthly fee</dt><dd id="price"></dd></div>
-          <div id="credit-row"><dt>Already paid towards it</dt><dd id="credit"></dd></div>
-          <div class="total"><dt id="amount-label">To pay now</dt><dd id="amount"></dd></div>
-        </dl>
-        <form id="pay-form">
-          <label for="phone">M-Pesa phone number</label>
-          <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="0712 345 678" required>
-          <button id="pay" type="submit">Pay with M-Pesa</button>
-          <p id="pay-note" class="note" role="status"></p>
-        </form>
-        <p class="help">Paid, but it isn't under Past payments after 2 hours? Write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a> with the code from the M-Pesa message.</p>
-      </section>
+    <section class="phones client">
+      <div class="wrap">
+        <div class="words">
+          <h2>On your client's phone</h2>
+          <h3>Only their own workout</h3>
+          <p>One exercise at a time, with a moving figure, their reps and a rest timer. When they tap "Set done", your board updates.</p>
+          <h3>Your own videos</h3>
+          <p>Record about 30 seconds on how to do an exercise. It opens for a client once their plan includes it.</p>
+          <h3>Food for the day</h3>
+          <p>Set a calorie target, meals for each day of the week and your advice. They see that day's menu.</p>
+        </div>
+        <img src="img/workout.webp" alt="A client's own workout with a moving figure, 8 reps, a rest timer and today's exercises." width="640" height="1249" loading="lazy">
+        <img src="img/food.webp" alt="A client's menu for one day with meals and a target of 2,200 calories." width="640" height="1249" loading="lazy">
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Past payments</h2>
-        <p id="no-payments">No payments yet.</p>
-        <table id="payments">
-          <thead><tr><th>Date</th><th>M-Pesa code</th><th class="number">Amount</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </section>
+    <section id="start" class="start">
+      <div class="wrap">
+        <div>
+          <h2>Getting started</h2>
+          <ol>
+            <li><h3>Name your gym</h3><p>Sign up as an instructor with your email.</p></li>
+            <li><h3>Pick your exercises</h3><p>Choose from the library, or add your own.</p></li>
+            <li><h3>Set your plans</h3><p>Use the example plans or build one for each stage.</p></li>
+            <li><h3>Add your clients</h3><p>Give each one their code. They sign up with it and see their plan.</p></li>
+            <li><h3>Check in whoever is here</h3><p>They appear on your board, and you start coaching.</p></li>
+          </ol>
+        </div>
+        <figure>
+          <video controls playsinline preload="none" poster="img/how-to-use.webp" width="720" height="1280" src="img/how-to-use.mp4" aria-label="How to use Gym Coach, from setting up a gym to finishing a set"></video>
+          <figcaption>See the whole thing in about a minute. No sound.</figcaption>
+        </figure>
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Your gym's last 30 days</h2>
-        <p id="no-usage" hidden></p>
-        <dl id="usage">
-          <div><dt>Workouts done</dt><dd id="workouts">…</dd></div>
-          <div><dt>Clients who trained</dt><dd id="trained">…</dd></div>
-          <div><dt>Sets marked</dt><dd id="sets">…</dd></div>
-        </dl>
-      </section>
-    </div>
+    <section id="price" class="price">
+      <div class="wrap">
+        <div>
+          <h2>One price for each instructor</h2>
+          <p class="amount">KES 300 <span>a month</span></p>
+          <p>Your first 14 days are free. Your clients pay nothing to use the app.</p>
+          <p><a class="button" href="mailto:gymcoach@ayopa.co.ke?subject=Tell%20me%20when%20Gym%20Coach%20is%20out&amp;body=Hello%2C%20please%20tell%20me%20when%20I%20can%20install%20Gym%20Coach.%0A%0AMy%20name%3A%0AMy%20gym%3A">Tell me when it's out</a></p>
+          <p>Or write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a>.</p>
+        </div>
+        <div class="questions">
+          <h3>How do I pay?</h3>
+          <p>With M-Pesa. Log in on <a href="billing">the payment page</a>, tap "Pay with M-Pesa" and enter your PIN when the prompt comes to your phone.</p>
+          <h3>What if I pay late?</h3>
+          <p>You have 3 more days after the due date. Then the app locks until you pay. Nothing is deleted, and everything opens again when the payment arrives.</p>
+          <h3>Does every client need a smartphone?</h3>
+          <p>No. You can check a client in and mark their sets from your own phone.</p>
+          <h3>Does it work on iPhone?</h3>
+          <p>Not yet. Gym Coach is for Android phones and tablets.</p>
+          <h3>Who can see my clients' details?</h3>
+          <p>You see your own clients, and each client sees only their own records. The <a href="privacy">privacy policy</a> explains what we keep and why.</p>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <footer>
+    <div class="wrap">
+      <img src="img/logo-on-dark.svg" alt="Gym Coach" width="164" height="36" loading="lazy">
+      <nav aria-label="More">
+        <a href="billing">Pay monthly fee</a>
+        <a href="privacy">Privacy policy</a>
+        <a href="delete">Delete your account</a>
+        <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a>
+      </nav>
+      <p>Made by Ayopa Ltd in Kenya.</p>
+    </div>
+  </footer>
 </body>
 </html>

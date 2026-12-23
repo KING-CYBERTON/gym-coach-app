@@ -64,8 +64,8 @@ To work without touching real data, run
 Each instructor pays KES 300 a month. Every instructor login has its own account
 number, free days and due date, so three instructors pay three times.
 
-They pay on the billing website, <https://gymcoach.ayopa.co.ke>, because Google
-Play doesn't let the app sell its own use. The instructor logs in with their app
+They pay on the website, at <https://gymcoach.ayopa.co.ke/billing>, because
+Google Play doesn't let the app sell its own use. The instructor logs in with their app
 login and taps Pay with M-Pesa, and the PIN prompt comes to their phone. That is
 the only way to pay for now. The code is in `billing-site/`.
 
@@ -118,7 +118,7 @@ There is one Firebase project, so sandbox payments would also count on the gyms
 people really use. Check the dates under `billing` in the Firebase console
 before switching from `sandbox` to `production`.
 
-**The first real payment:** log in to the website as an instructor, tap Pay with
+**The first real payment:** log in at `/billing` on the website as an instructor, tap Pay with
 M-Pesa and enter your PIN. The due date moves a month and the payment shows
 under Past payments.
 
@@ -140,6 +140,16 @@ to allow the Pull Transactions API for the Paybill.
 
 **Changing the price:** change `price` in `functions/setup.sh` and run the same
 command again.
+
+## The landing page
+
+<https://gymcoach.ayopa.co.ke> opens `billing-site/index.html`, the page that
+tells instructors about the app. The app sends instructors to this address to
+manage their subscription, so keep "Pay monthly fee" in its header.
+
+Its price and free days are typed in, in `index.html`. Change them together
+with `functions/setup.sh`. Once the app is on Google Play, point its two
+"Tell me when it's out" buttons at the store page.
 
 ## Alerts when a plan changes
 
@@ -172,7 +182,8 @@ npm run deploy
 ```
 
 Google Play lets the app link to those two pages only while they don't lead to
-a payment, so they must not link to a billing page.
+a payment, so they must not link to the billing page or to the landing page, which links to
+it.
 
 ## Google Play
 
@@ -194,6 +205,6 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
 | `alerts/` | The message to a client when their plan changes |
 | `accounts/` | Deleting a login and its data |
-| `billing-site/` | The website: paying the monthly fee, the privacy policy, and deleting an account |
+| `billing-site/` | The website: the landing page, paying the monthly fee, the privacy policy, and deleting an account |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

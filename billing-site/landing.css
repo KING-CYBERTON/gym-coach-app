@@ -1,0 +1,140 @@
+/* The landing page only. The other pages share style.css. */
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/Barlow-Regular.woff2); font-display: swap; }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/Barlow-SemiBold.woff2); font-display: swap; }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; src: url(fonts/BarlowCondensed-Bold.woff2); font-display: swap; }
+
+/* The app's colours, from lib/theme.dart. */
+:root {
+  --ink: #17191c;
+  --soft: #565c64;
+  --line: #d9dce0;
+  --ground: #f1f2f4;
+  --green: #1f9d55;
+  --yellow: #f2b705;
+  --blue: #1c64d1;
+  --red: #d62f2f;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: #fff; color: var(--ink); font: 400 1.0625rem/1.5 Barlow, system-ui, sans-serif; }
+img, video { display: block; max-width: 100%; height: auto; }
+.wrap { max-width: 76rem; margin: 0 auto; padding-inline: max(1.25rem, 4vw); }
+
+h1, h2, .amount { font-family: 'Barlow Condensed', Barlow, sans-serif; font-weight: 700; line-height: 1.02; text-wrap: balance; }
+h1 { margin: 0 0 1.25rem; font-size: clamp(2.75rem, 6.2vw, 5rem); }
+h2 { margin: 0 0 1rem; font-size: clamp(2.25rem, 4.4vw, 3.5rem); }
+h3 { margin: 1.5rem 0 .25rem; font-size: 1.1875rem; font-weight: 600; line-height: 1.3; }
+p { margin: 0 0 1rem; max-width: 36rem; }
+a { color: inherit; font-weight: 600; }
+.small { font-size: .9375rem; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.5rem; }
+header .logo { flex: none; }
+nav { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
+nav a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; }
+nav a:hover { text-decoration: underline; text-underline-offset: .25em; }
+
+.button {
+  display: inline-flex; align-items: center; min-height: 3.5rem; padding: 0 1.75rem; border-radius: 10px;
+  background: var(--ink); color: #fff; font-size: 1.125rem; text-decoration: none;
+}
+.button:hover { background: #32363c; }
+
+.hero { background: var(--yellow); padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+.hero .wrap { display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(2rem, 5vw, 5rem); align-items: center; }
+.pitch > p { font-size: 1.1875rem; }
+.pitch > .small { margin: 0; font-size: 1rem; }
+
+.board { background: var(--ground); border-radius: 22px; padding: 1rem; }
+.bar { display: flex; align-items: center; justify-content: space-between; padding: 0 .25rem .5rem; }
+.bar h2 { margin: 0; font-size: 1.75rem; }
+#undo { min-height: 2.75rem; padding: 0 .75rem; border: 0; background: none; color: inherit; font: 600 1rem Barlow, sans-serif; cursor: pointer; }
+#undo:disabled { visibility: hidden; }
+#clients { list-style: none; margin: 0; padding: 0; display: grid; gap: .375rem; }
+#clients li { display: grid; grid-template-columns: 3.5rem 1fr 3rem; gap: .75rem; align-items: center; padding: .5rem .625rem; background: #fff; border-radius: 12px; line-height: 1.3; }
+#clients p { margin: 0; font-size: .9375rem; }
+#clients p:last-child { color: var(--soft); }
+#clients .who { display: flex; flex-wrap: wrap; gap: 0 .625rem; align-items: baseline; font-size: 1.0625rem; font-weight: 600; }
+#clients .who span { font-size: .875rem; white-space: nowrap; }
+#clients .who span::before { content: ''; display: inline-block; width: .625rem; height: .625rem; margin-right: .3125rem; border-radius: 50%; background: var(--stage); }
+#clients .week1 { --stage: var(--green); }
+#clients .weeks2to4 { --stage: var(--yellow); }
+#clients .month2 { --stage: var(--blue); }
+#clients .month3 { --stage: var(--red); }
+#clients circle { fill: none; stroke: var(--line); stroke-width: 10; transition: stroke .2s; }
+#clients circle.done { stroke: var(--stage); }
+#clients button { width: 3rem; height: 3rem; border: 0; border-radius: 10px; background: var(--ink); cursor: pointer; }
+#clients button:hover { background: #32363c; }
+#clients button:active { transform: scale(.94); }
+#clients button:disabled { background: var(--line); cursor: default; }
+#clients button path { fill: none; stroke: #fff; stroke-width: 2.5; }
+svg { display: block; width: 100%; }
+svg text { font-family: 'Barlow Condensed', Barlow, sans-serif; font-weight: 700; text-anchor: middle; fill: var(--ink); }
+#clients text { font-size: 42px; }
+#board-note { margin: .75rem .25rem 0; }
+
+.same { background: var(--ink); color: #fff; padding-block: clamp(3.5rem, 7vw, 6rem); overflow: hidden; }
+.same h2 { max-width: 14em; }
+#barbell { position: relative; list-style: none; margin: 3rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(.75rem, 5vw, 5rem); text-align: center; }
+/* The bar the plates hang on runs off both edges of the screen. */
+#barbell::before { content: ''; position: absolute; left: -50vw; right: -50vw; top: 0; height: 1rem; margin-top: calc((100% - 2 * clamp(.75rem, 5vw, 5rem)) / 6 - .5rem); background: #8a9099; }
+#barbell li { position: relative; }
+#barbell h3 { margin-top: 1rem; }
+#barbell h3 span, #barbell p span { display: inline-block; }
+#barbell p { margin: 0; color: #c3c7cd; }
+.disc { fill: #fff; }
+.rim { fill: none; stroke-width: 16; transform: rotate(-87deg); transform-origin: center; }
+.rim.green { stroke: var(--green); }
+.rim.yellow { stroke: var(--yellow); }
+.rim.red { stroke: var(--red); }
+#barbell text { font-size: 84px; }
+
+.phones { background: var(--ground); padding-block: clamp(3.5rem, 7vw, 6rem); }
+.phones .wrap { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: clamp(1.25rem, 3vw, 3rem); align-items: center; }
+.phones img { width: 100%; border: 1px solid var(--line); border-radius: 22px; }
+.words p { margin: 0; }
+.client { background: var(--yellow); }
+.client .wrap { grid-template-columns: 1fr 1fr 1.5fr; }
+.client .words { order: 1; }
+.client img { border-color: transparent; }
+
+.start { padding-block: clamp(3.5rem, 7vw, 6rem); }
+.start .wrap { display: grid; grid-template-columns: 1.5fr 1fr; gap: clamp(2rem, 6vw, 6rem); align-items: center; }
+.start ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.start li { counter-increment: step; display: grid; grid-template-columns: 3rem 1fr; padding-block: 1rem; border-top: 1px solid var(--line); }
+.start li::before { content: counter(step); grid-row: span 2; font: 700 2.25rem/1 'Barlow Condensed', sans-serif; }
+.start li h3, .start li p { margin: 0; }
+figure { margin: 0; justify-self: center; max-width: 21rem; }
+video { width: 100%; border-radius: 22px; background: var(--yellow); }
+figcaption { margin-top: .75rem; color: var(--soft); }
+
+.price { background: var(--ground); padding-block: clamp(3.5rem, 7vw, 6rem); }
+.price .wrap { display: grid; grid-template-columns: 1fr 1.15fr; gap: clamp(2rem, 6vw, 6rem); }
+.amount { margin: 1.5rem 0 1rem; font-size: clamp(4rem, 9vw, 7rem); line-height: .9; white-space: nowrap; }
+.amount span { font-size: .35em; }
+.questions h3:first-child { margin-top: 0; }
+.questions p { margin: 0; }
+
+footer { background: var(--ink); color: #fff; padding-block: 2.5rem; }
+footer .wrap { display: grid; gap: 1.25rem; }
+footer p { margin: 0; color: #c3c7cd; }
+
+@media (max-width: 60rem) {
+  .phones .wrap, .client .wrap { grid-template-columns: 1fr 1fr; }
+  .words, .client .words { grid-column: 1 / -1; order: 0; margin-bottom: 1rem; }
+}
+@media (max-width: 48rem) {
+  .far { display: none; }
+  .hero .wrap, .start .wrap, .price .wrap { grid-template-columns: 1fr; }
+  .board { margin-inline: -.5rem; padding: .75rem; }
+  .phones img { border-radius: 14px; }
+  #barbell p { font-size: .9375rem; line-height: 1.3; }
+  #barbell h3 { font-size: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
