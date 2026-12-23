@@ -61,13 +61,16 @@ To work without touching real data, run
 
 ## The monthly fee, by M-Pesa
 
-A gym pays outside the app, because Google Play doesn't let the app sell its own
+Each instructor pays KES 300 a month. Every instructor login has its own account
+number, free days and due date, so three instructors pay three times.
+
+They pay outside the app, because Google Play doesn't let the app sell its own
 use. There are two ways:
 
-- **The billing website**, <https://gym-coach-dd1c5.web.app>. The instructor
+- **The billing website**, <https://gymcoach.ayopa.co.ke>. The instructor
   logs in with their app login and taps Pay with M-Pesa, and the PIN prompt
   comes to their phone. The code is in `billing-site/`.
-- **The Paybill**, from the M-Pesa menu, with the gym's own six-digit account
+- **Paybill 4573835**, from the M-Pesa menu, with the gym's own six-digit account
   number.
 
 1. Safaricom reports the payment to the `paymentIn` function.
@@ -101,11 +104,11 @@ git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coac
 bash gym-coach-test/functions/setup.sh sandbox
 ```
 
-It asks for the monthly price, the Paybill, a phone number and the three keys
+It asks for the Safaricom number on the Paybill and the three keys
 (consumer key, consumer secret and passkey) from the app you create on the
 [Daraja portal](https://developer.safaricom.co.ke). It then puts the payment
-and account deletion functions, the website and both sets of security rules live. For test payments the
-Paybill is 174379.
+and account deletion functions, the website and both sets of security rules live. Test payments use
+Safaricom's own Paybill, 174379.
 
 A gym's free days start when its instructor first opens the app or the website
 after this, so don't leave test money on for longer than that.
@@ -115,13 +118,25 @@ really use. Before going live, check the dates under `billing` in the Firebase
 console.
 
 **Going live:** in a copy of `main`, run `bash functions/setup.sh production`
-with your own Paybill and live keys. Safaricom accepts the live address once:
+with the live keys of Paybill 4573835. Safaricom accepts the live address once:
 changing it later means deleting it first on the Daraja portal. Looking up
 missed payments may first need Safaricom to allow the Pull Transactions API for
 your Paybill.
 
-**Changing the price:** run the same command again, or edit
-`functions/.env.gym-coach-dd1c5` and run `npm run deploy` in `functions`.
+**Connecting gymcoach.ayopa.co.ke:** once, after the website is live at
+<https://gym-coach-dd1c5.web.app>. Both addresses then open the same website.
+
+1. In the Firebase console open Hosting and choose Add custom domain. Enter
+   `gymcoach.ayopa.co.ke`, and don't make it redirect to another address.
+2. Firebase shows the DNS records to add. Add exactly those where the DNS of
+   ayopa.co.ke is managed, with `gymcoach` as the host or name. Remove any other
+   A, AAAA or CNAME record for `gymcoach`, and leave the rest of ayopa.co.ke
+   alone.
+3. Go back and choose Verify. The secure certificate can take up to 24 hours.
+   Keep the records for as long as the address is used.
+
+**Changing the price:** change `price` in `functions/setup.sh` and run the same
+command again.
 
 ## Alerts when a plan changes
 

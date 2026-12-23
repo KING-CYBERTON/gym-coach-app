@@ -42,9 +42,13 @@ npm ci --no-audit --no-fund --prefix ../accounts
 npm ci --no-audit --no-fund --prefix ../alerts
 npx firebase login --no-localhost
 
-price=$(ask "Monthly price in shillings, for example 1500" '[1-9][0-9]{0,5}')
-paybill=$(ask "Paybill (Safaricom's test one is 174379)" '[0-9]{5,7}')
-phone=$(ask "Safaricom number on that account, like 254712345678" '254[17][0-9]{8}')
+# What each instructor pays a month, in shillings.
+price=300
+paybill=4573835
+# Safaricom's own test Paybill.
+if [[ "$where" == sandbox ]]; then paybill=174379; fi
+echo "Setting up $where payments: KES $price a month to Paybill $paybill."
+phone=$(ask "Safaricom number on that Paybill, like 254712345678" '254[17][0-9]{8}')
 cat > "$env_file" <<EOF
 MONTHLY_KES=$price
 FREE_DAYS=30
@@ -71,3 +75,5 @@ if ! node connect.js "$where" "$paybill" "$phone"; then
   echo "works. Payments made straight to the Paybill may not be seen until this is fixed."
 fi
 echo "Done: https://$project.web.app"
+echo "The same website opens at https://gymcoach.ayopa.co.ke once that address is"
+echo "connected. The README says how."
