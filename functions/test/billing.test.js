@@ -159,6 +159,7 @@ test('a payment with a wrong account number is kept and can be claimed once', as
   assert.equal(await call('claimPayment', coach, { code: ' tlm0000001 ' }), 'OK');
   assert.ok((await gym()).paidUntil > before.paidUntil);
   assert.equal(await call('claimPayment', rival, { code: 'TLM0000001' }), 'NOT_FOUND');
+  assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'ALREADY_EXISTS');
   assert.equal(await call('claimPayment', coach, { code: 'x' }), 'INVALID_ARGUMENT');
 });
 

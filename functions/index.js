@@ -190,12 +190,14 @@ export const claimPayment = onCall(async (request) => {
   const outcome = await billing().claim(gymId, code);
   switch (outcome) {
     case 'claimed': return {};
+    case 'counted':
+      throw new HttpsError('already-exists', 'That payment is already counted for your gym.');
     case 'tooMany':
       throw new HttpsError('resource-exhausted', 'Too many tries. Try again tomorrow.');
     case 'noBilling':
       throw new HttpsError('failed-precondition', 'This gym has no account number yet.');
     default:
-      throw new HttpsError('not-found', "That code doesn't match an unused payment.");
+      throw new HttpsError('not-found', "We can't find an unused payment with that code. Check the code. If you've just paid, it can take a few hours to show here.");
   }
 });
 

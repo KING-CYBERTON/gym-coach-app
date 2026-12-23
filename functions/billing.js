@@ -263,11 +263,10 @@ export class Billing {
       if (wrong >= TRIES_A_DAY) return 'tooMany';
       const ref = this.#payment(code);
       const payment = (await tx.get(ref)).data();
+      // Trying a payment this gym already has is not a guess.
+      if (payment?.gymId === gymId) return payment.reversed ? 'notFound' : 'counted';
       if (!payment || payment.gymId || payment.reversed) {
-        // Trying a payment this gym already has is not a guess.
-        if (payment?.gymId !== gymId) {
-          tx.update(gym.ref, { wrongCodes: { day: today, count: wrong + 1 } });
-        }
+        tx.update(gym.ref, { wrongCodes: { day: today, count: wrong + 1 } });
         return 'notFound';
       }
       this.#credit(tx, gym, payment);
