@@ -30,7 +30,7 @@ const monthlyKes = defineInt('MONTHLY_KES', {
   description: 'What a gym pays for one month, in whole shillings',
 });
 const freeDays = defineInt('FREE_DAYS', {
-  default: 30,
+  default: 14,
   description: 'How many free days a new gym gets',
 });
 const shortCode = defineString('MPESA_SHORT_CODE', {

@@ -96,7 +96,7 @@ test('a new gym gets one account number and its free days', async () => {
   assert.equal(await call('openBilling', coach), 'OK');
   const first = await gym();
   assert.match(first.account, /^\d{6}$/);
-  assert.equal(Math.round((first.paidUntil.toMillis() - Date.now()) / DAY), 30);
+  assert.equal(Math.round((first.paidUntil.toMillis() - Date.now()) / DAY), 14);
   assert.equal(days(first.paidUntil, first.locksAt), 3);
   assert.equal(await call('openBilling', coach), 'OK');
   assert.deepEqual(await gym(), first);
