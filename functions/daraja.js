@@ -19,7 +19,7 @@ export class Daraja {
     const res = await this.fetch(`${this.host}${path}`, options);
     const text = await res.text();
     if (!res.ok) throw new Error(`${what} failed (${res.status}): ${text}`);
-    return JSON.parse(text);
+    return withoutSpaces(JSON.parse(text));
   }
 
   async #post(what, path, body) {
@@ -108,8 +108,9 @@ export class Daraja {
       if (code === '1001') break;
       const rows = [answer.Response ?? []].flat(Infinity).filter((r) => r?.transactionId);
       if (code !== '1000' || (rows.length === 0 && offset === 0)) {
-        // Don't log the answer: it can hold phone numbers.
-        throw new Error(`Safaricom's list could not be read (code ${code})`);
+        // Don't log the answer: it can hold phone numbers. Its field names can't.
+        const fields = [...Object.keys(answer), ...Object.keys([answer.Response].flat(Infinity)[0] ?? {})];
+        throw new Error(`Safaricom's list could not be read (code ${code}, fields ${fields})`);
       }
       const before = found.size;
       for (const r of rows) {
@@ -127,6 +128,15 @@ export class Daraja {
     }
     return [...found.values()];
   }
+}
+
+/** The live service names some fields "Response Status", not "ResponseStatus". */
+function withoutSpaces(value) {
+  if (Array.isArray(value)) return value.map(withoutSpaces);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([name, v]) => [name.replace(/\s/g, ''), withoutSpaces(v)]),
+  );
 }
 
 /** The documents say "0", but the live service has also answered "00000000". */

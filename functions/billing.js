@@ -124,12 +124,13 @@ export async function findMissed(daraja, billing, shortCode, now) {
   const from = new Date(now.getTime() - 47 * 60 * 60 * 1000);
   const codes = [];
   let unread = 0;
-  for (const row of await daraja.paymentsBetween(shortCode, from, now)) {
+  const rows = await daraja.paymentsBetween(shortCode, from, now);
+  for (const row of rows) {
     const payment = readPayment(row);
     if (!payment) unread++;
     else if (!(await billing.receive(payment)).repeated) codes.push(payment.code);
   }
-  return { codes, unread };
+  return { found: rows.length, codes, unread };
 }
 
 export class Billing {

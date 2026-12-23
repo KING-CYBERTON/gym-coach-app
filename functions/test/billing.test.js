@@ -292,10 +292,10 @@ test('payments Safaricom never reported are found, once', async () => {
   const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
   const now = new Date('2026-12-22T15:00:00Z');
   assert.deepEqual(await findMissed(daraja, billing, '600000', now),
-    { codes: ['TLM0000002', 'TLM0000003'], unread: 0 });
+    { found: 3, codes: ['TLM0000002', 'TLM0000003'], unread: 0 });
   assert.equal(asked[0].StartDate, '2026-12-20 19:00:00');
   assert.equal(asked[0].EndDate, '2026-12-22 18:00:00');
-  assert.deepEqual(await findMissed(daraja, billing, '600000', now), { codes: [], unread: 0 });
+  assert.deepEqual(await findMissed(daraja, billing, '600000', now), { found: 3, codes: [], unread: 0 });
   const twoMonths = addMonths(addMonths(paidUntil.toDate(), 1), 1);
   assert.equal((await gym()).paidUntil.toMillis(), twoMonths.getTime());
 });
@@ -309,6 +309,7 @@ test('an answer that can\'t be read is a failure, not an empty list', async () =
   await assert.rejects(look({ ResponseCode: '1000', Data: [{}] }));
   await assert.rejects(look({ ResponseCode: '500' }));
   assert.deepEqual(await look({ ResponseCode: '1001' }), []);
+  assert.deepEqual(await look({ 'Response Code': '1001' }), []);
 });
 
 test('every way Safaricom says yes counts, and a refusal does not', async () => {
@@ -327,6 +328,9 @@ test('every way Safaricom says yes counts, and a refusal does not', async () => 
   await lookups('1000');
   await lookups('1001');
   await assert.rejects(lookups('500'));
+  // What the live service sent on 23 December 2026.
+  await daraja({ 'Response Status': '1000', 'Response Description': 'Shortcode Registered successfully' })
+    .allowLookups('600000', '254700000000', 'https://example.com');
 });
 
 test('a reversed payment is taken back, once', async () => {

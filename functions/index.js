@@ -216,6 +216,7 @@ export const findMissedPayments = onSchedule(
       return;
     }
     const missed = await findMissed(daraja(), billing(), shortCode.value(), new Date());
+    logger.info(`Safaricom listed ${missed.found} payments, ${missed.codes.length} of them new`);
     if (missed.unread > 0) {
       logger.error('Some of Safaricom\'s payments could not be read', { count: missed.unread });
     }
