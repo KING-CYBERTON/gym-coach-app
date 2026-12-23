@@ -18,7 +18,7 @@ void main() {
     'at': paid,
   };
   MonthlyFee fee(Map<String, dynamic> more) => MonthlyFee.fromJson({
-    'account': '123456',
+    'account': 'GC-123456',
     'paidUntil': Timestamp.fromDate(
       DateTime.now().add(const Duration(days: 9)),
     ),
