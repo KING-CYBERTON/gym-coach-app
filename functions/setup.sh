@@ -3,7 +3,7 @@
 # Cloud Shell or any terminal with Node 22 or newer:
 #
 #   bash functions/setup.sh sandbox       test money, from the development branch
-#   bash functions/setup.sh production    real money, from the main branch
+#   bash functions/setup.sh production    real money, from main or, to test, development
 #
 # Safe to run again. The keys are typed into Firebase's own hidden prompt.
 set -euo pipefail
@@ -14,10 +14,11 @@ if [[ "$where" != sandbox && "$where" != production ]]; then
   echo "Use: bash functions/setup.sh sandbox|production" >&2
   exit 1
 fi
-# Real money only ever runs what has been approved into main.
+# Real money runs what has been approved into main. Tests of it run from
+# development.
 branch=$(git rev-parse --abbrev-ref HEAD)
-if [[ "$where" == production && "$branch" != main ]]; then
-  echo "This copy is on '$branch'. Real payments are set up from main." >&2
+if [[ "$where" == production && "$branch" != main && "$branch" != development ]]; then
+  echo "This copy is on '$branch'. Real payments are set up from main or development." >&2
   exit 1
 fi
 project=gym-coach-dd1c5
@@ -51,7 +52,7 @@ echo "Setting up $where payments: KES $price a month to Paybill $paybill."
 phone=$(ask "Safaricom number on that Paybill, like 254712345678" '254[17][0-9]{8}')
 cat > "$env_file" <<EOF
 MONTHLY_KES=$price
-FREE_DAYS=30
+FREE_DAYS=14
 MPESA_SHORT_CODE=$paybill
 MPESA_WHERE=$where
 EOF

@@ -77,7 +77,7 @@ use. There are two ways:
 2. The function matches the account number and adds a month to that gym.
 3. The instructor's app sees the new date straight away.
 
-- A new gym starts with 30 free days.
+- A new gym starts with 14 free days.
 - After the due date there are 3 more days. Then the gym locks: the instructor
   sees only the payment status, and clients see only the name of today's
   workout. The security rules enforce it. Nothing is deleted, and everything
@@ -96,13 +96,16 @@ use. There are two ways:
 
 ### Switching it on
 
-Test payments run from the `development` branch and real ones from `main`. With
-the Blaze plan active, run this in Google Cloud Shell:
+With the Blaze plan active, run this in Google Cloud Shell:
 
 ```
-git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coach-test
-bash gym-coach-test/functions/setup.sh sandbox
+git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coach-live
+bash gym-coach-live/functions/setup.sh production
 ```
+
+`production` takes real money on Paybill 4573835. Use the `development` branch to
+test it, and `main` once that version is approved. `sandbox` instead uses pretend
+money and Safaricom's test keys.
 
 It asks for the Safaricom number on the Paybill and the three keys
 (consumer key, consumer secret and passkey) from the app you create on the
@@ -111,17 +114,20 @@ and account deletion functions, the website and both sets of security rules live
 Safaricom's own Paybill, 174379.
 
 A gym's free days start when its instructor first opens the app or the website
-after this, so don't leave test money on for longer than that.
+after this.
 
-There is one Firebase project, so test payments also count on the gyms people
-really use. Before going live, check the dates under `billing` in the Firebase
-console.
+There is one Firebase project, so sandbox payments would also count on the gyms
+people really use. Check the dates under `billing` in the Firebase console
+before switching from `sandbox` to `production`.
 
-**Going live:** in a copy of `main`, run `bash functions/setup.sh production`
-with the live keys of Paybill 4573835. Safaricom accepts the live address once:
-changing it later means deleting it first on the Daraja portal. Looking up
-missed payments may first need Safaricom to allow the Pull Transactions API for
-your Paybill.
+**The first real payment:** log in to the website as an instructor and open Pay
+by Paybill instead. Send KES 1 to that Paybill and account number, and wait for
+the page to show it. Then tap Pay with M-Pesa for the KES 299 left, which adds
+the month.
+
+Safaricom accepts the live address once: changing it later means deleting it
+first on the Daraja portal. Looking up missed payments may first need Safaricom
+to allow the Pull Transactions API for the Paybill.
 
 **Connecting gymcoach.ayopa.co.ke:** once, after the website is live at
 <https://gym-coach-dd1c5.web.app>. Both addresses then open the same website.
