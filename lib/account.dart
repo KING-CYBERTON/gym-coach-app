@@ -30,8 +30,7 @@ class Profile {
 /// payment functions in Firebase write it.
 class MonthlyFee {
   MonthlyFee.fromJson(Map<String, dynamic> j)
-    : account = j['account'],
-      paidUntil = (j['paidUntil'] as Timestamp).toDate(),
+    : paidUntil = (j['paidUntil'] as Timestamp).toDate(),
       locksAt = (j['locksAt'] as Timestamp).toDate(),
       creditCents = j['creditCents'],
       payments = [
@@ -44,8 +43,6 @@ class MonthlyFee {
           ),
       ];
 
-  /// The number typed as the account when paying.
-  final String account;
   final DateTime paidUntil;
 
   /// A few days after [paidUntil].
@@ -208,28 +205,6 @@ class Account extends ChangeNotifier {
       // Refused until the rules for it are in Firebase.
       onError: (_) {},
     );
-  }
-
-  /// Uses a payment that was sent with a wrong account number.
-  Future<void> claimPayment(String code) async {
-    try {
-      await _functions
-          .httpsCallable('claimPayment')
-          .call<void>({'code': code})
-          .timeout(const Duration(seconds: 20));
-    } on TimeoutException {
-      throw const AccountProblem(_offline);
-    } on FirebaseFunctionsException catch (e, s) {
-      throw AccountProblem(switch (e.code) {
-        // Written for the instructor in `functions/index.js`.
-        'invalid-argument' ||
-        'not-found' ||
-        'resource-exhausted' ||
-        'failed-precondition' => e.message ?? "That code didn't work.",
-        'unavailable' || 'deadline-exceeded' => _offline,
-        _ => _unexpected(e, s, 'Using an M-Pesa code'),
-      });
-    }
   }
 
   /// All a client can see while the gym is locked. Null without a plan.
