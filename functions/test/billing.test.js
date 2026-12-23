@@ -95,7 +95,7 @@ const days = (a, b) => Math.round((b.toMillis() - a.toMillis()) / DAY);
 test('a new gym gets one account number and its free days', async () => {
   assert.equal(await call('openBilling', coach), 'OK');
   const first = await gym();
-  assert.match(first.account, /^\d{6}$/);
+  assert.match(first.account, /^GC-\d{6}$/);
   assert.equal(Math.round((first.paidUntil.toMillis() - Date.now()) / DAY), 14);
   assert.equal(days(first.paidUntil, first.locksAt), 3);
   assert.equal(await call('openBilling', coach), 'OK');
@@ -113,7 +113,7 @@ test('only an instructor gets an account number', async () => {
 test('a payment adds a month, once, however often it is reported', async () => {
   await call('openBilling', coach);
   const before = await gym();
-  const typed = `${before.account.slice(0, 3)} ${before.account.slice(3)}`;
+  const typed = before.account.toLowerCase().replace('-', ' ');
   const answers = await Promise.all([1, 2, 3].map(() => send({ BillRefNumber: typed })));
   for (const res of answers) {
     assert.equal(res.status, 200);
@@ -154,7 +154,7 @@ test('a payment with a wrong account number is kept and can be claimed once', as
   await call('openBilling', coach);
   await call('openBilling', rival);
   const before = await gym();
-  assert.equal((await send({ BillRefNumber: 'John gym' })).status, 200);
+  assert.equal((await send({ BillRefNumber: 'GC-12' })).status, 200);
   assert.equal((await db.doc('payments/TLM0000001').get()).data().gymId, null);
   assert.equal(await call('claimPayment', coach, { code: ' tlm0000001 ' }), 'OK');
   assert.ok((await gym()).paidUntil > before.paidUntil);
@@ -165,11 +165,41 @@ test('a payment with a wrong account number is kept and can be claimed once', as
 
 test('guessing codes stops after five tries', async () => {
   await call('openBilling', coach);
-  await send({ BillRefNumber: 'nobody' });
+  await send({ BillRefNumber: 'GC-12' });
   for (let i = 0; i < 5; i++) {
     assert.equal(await call('claimPayment', coach, { code: `GUESS0000${i}` }), 'NOT_FOUND');
   }
   assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'RESOURCE_EXHAUSTED');
+});
+
+test('payments for another business on the Paybill are left alone', async () => {
+  const rival = await signUp();
+  await db.doc(`users/${rival.uid}`).set({ gymId: rival.uid, clientId: null });
+  await call('openBilling', coach);
+  await call('openBilling', rival);
+  const before = await gym();
+  const bare = before.account.replace('GC-', '');
+  for (const [i, typed] of ['', 'INV-2041', 'Mary', '999', `INV${bare}`].entries()) {
+    const TransID = `OTHER0000${i}`;
+    assert.equal((await send({ BillRefNumber: typed, TransID })).status, 200);
+    assert.equal((await db.doc(`payments/${TransID}`).get()).exists, false);
+  }
+  assert.deepEqual(await gym(), before);
+
+  // The right number without GC- waits for that gym to enter the code.
+  await send({ BillRefNumber: bare });
+  assert.deepEqual(await gym(), before);
+  assert.equal(await call('claimPayment', rival, { code: 'TLM0000001' }), 'NOT_FOUND');
+  assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'OK');
+  assert.ok((await gym()).paidUntil.toMillis() > before.paidUntil.toMillis());
+});
+
+test('an account number from before GC- gets it when the gym next opens', async () => {
+  await call('openBilling', coach);
+  const { account } = await gym();
+  await db.doc(`billing/${coach.uid}`).update({ account: account.replace('GC-', '') });
+  await call('openBilling', coach);
+  assert.equal((await gym()).account, account);
 });
 
 test('Safaricom can check an account number first', async () => {
@@ -177,8 +207,9 @@ test('Safaricom can check an account number first', async () => {
   const ask = async (BillRefNumber) =>
     (await (await send({ BillRefNumber }, { step: 'check' })).json()).ResultCode;
   assert.equal(await ask((await gym()).account), '0');
-  assert.equal(await ask('12'), 'C2B00012');
-  assert.equal(await ask(''), 'C2B00012');
+  assert.equal(await ask('GC-12'), 'C2B00012');
+  assert.equal(await ask('12'), '0');
+  assert.equal(await ask(''), '0');
 });
 
 test('months follow the Nairobi calendar', () => {
@@ -276,7 +307,7 @@ test('payments Safaricom never reported are found, once', async () => {
   });
   const pages = {
     0: { ResponseCode: '1000', Response: [[row('TLM0000001', account), row('TLM0000002', account)]] },
-    2: { ResponseCode: '1000', Response: [[row('TLM0000003', 'typo')]] },
+    2: { ResponseCode: '1000', Response: [[row('TLM0000003', 'GC-12')]] },
     3: { ResponseCode: '1001', Response: [] },
   };
   const asked = [];
@@ -354,7 +385,7 @@ test('a reversed payment is taken back, once', async () => {
 
 test('a reversed payment nobody used cannot be claimed', async () => {
   await call('openBilling', coach);
-  await send({ BillRefNumber: 'typo' });
+  await send({ BillRefNumber: 'GC-12' });
   await db.doc('payments/TLM0000001').update({ reversed: true });
   assert.equal(await call('claimPayment', coach, { code: 'TLM0000001' }), 'NOT_FOUND');
 });
@@ -387,7 +418,7 @@ test('the last 12 payments are listed, newest first', async () => {
   await pay(3);
   await pay(1);
   // Claimed after a later payment, but listed by when it was paid.
-  await pay(2, { BillRefNumber: 'typo' });
+  await pay(2, { BillRefNumber: 'GC-12' });
   assert.equal(await call('claimPayment', coach, { code: code(2) }), 'OK');
   const listed = async () => (await gym()).recentPayments.map((p) => p.code);
   assert.deepEqual(await listed(), [3, 2, 1].map(code));

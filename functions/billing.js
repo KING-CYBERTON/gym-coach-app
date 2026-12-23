@@ -64,8 +64,18 @@ const nairobiDay = (date) => new Date(date.getTime() + NAIROBI).toISOString().sl
 
 const lockAfter = (paidUntil) => new Date(paidUntil.getTime() + GRACE_DAYS * DAY);
 
-/** People type account numbers with spaces and dashes. */
-export const cleanAccount = (typed) => String(typed ?? '').replace(/\D/g, '');
+/** What an instructor types when paying. The Paybill takes other payments too. */
+export const accountName = (number) => `GC-${number.replace(/\D/g, '')}`;
+
+/**
+ * Reads a typed account number, however it is spaced or written. `ours` is
+ * false for a payment that isn't marked as Gym Coach's.
+ */
+export function readAccount(typed) {
+  const text = String(typed ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const [, prefix, number = ''] = /^(GC)?(\d+)$/.exec(text) ?? [];
+  return { ours: prefix !== undefined, number };
+}
 
 /** A Safaricom number as 2547XXXXXXXX or 2541XXXXXXXX, or null. */
 export function cleanPhone(typed) {
@@ -128,7 +138,10 @@ export async function findMissed(daraja, billing, shortCode, now) {
   for (const row of rows) {
     const payment = readPayment(row);
     if (!payment) unread++;
-    else if (!(await billing.receive(payment)).repeated) codes.push(payment.code);
+    else {
+      const { repeated, notOurs } = await billing.receive(payment);
+      if (!repeated && !notOurs) codes.push(payment.code);
+    }
   }
   return { found: rows.length, codes, unread };
 }
@@ -147,7 +160,15 @@ export class Billing {
   /** Gives a gym its account number and free days, the first time only. */
   open(gymId) {
     return this.db.runTransaction(async (tx) => {
-      if ((await tx.get(this.#gym(gymId))).exists) return;
+      const gym = await tx.get(this.#gym(gymId));
+      if (gym.exists) {
+        // Numbers given out before they started with GC-.
+        const { account } = gym.data();
+        if (account !== accountName(account)) {
+          tx.update(gym.ref, { account: accountName(account) });
+        }
+        return;
+      }
       let number;
       do {
         number = String(randomInt(100000, 1000000));
@@ -155,7 +176,7 @@ export class Billing {
       const paidUntil = new Date(this.now().getTime() + this.freeDays * DAY);
       tx.create(this.#account(number), { gymId });
       tx.create(this.#gym(gymId), {
-        account: number,
+        account: accountName(number),
         paidUntil,
         locksAt: lockAfter(paidUntil),
         creditCents: 0,
@@ -182,24 +203,33 @@ export class Billing {
     });
   }
 
-  async knows(typedAccount) {
-    const number = cleanAccount(typedAccount);
-    return number !== '' && (await this.#account(number).get()).exists;
+  /** False only for a GC- number that no gym has. */
+  async accepts(typedAccount) {
+    const { ours, number } = readAccount(typedAccount);
+    return !ours || (await this.#account(number).get()).exists;
   }
 
-  /** Records a payment once, however many times Safaricom sends it. */
+  /**
+   * Records a payment once, however many times Safaricom sends it. One for
+   * another business on the same Paybill isn't recorded at all. A gym's number
+   * without GC- could be either, so only that gym can claim it by its code.
+   */
   receive(payment) {
     return this.db.runTransaction(async (tx) => {
       const ref = this.#payment(payment.code);
       const saved = await tx.get(ref);
       if (saved.exists) return { repeated: true, gymId: saved.data().gymId };
-      const number = cleanAccount(payment.typedAccount);
-      const account = number && (await tx.get(this.#account(number))).data();
-      const gymId = account ? account.gymId : null;
+      const { ours, number } = readAccount(payment.typedAccount);
+      const owner = number ? (await tx.get(this.#account(number))).data()?.gymId ?? null : null;
+      if (!ours && !owner) return { notOurs: true, gymId: null };
+      const gymId = ours ? owner : null;
       if (gymId) this.#credit(tx, await tx.get(this.#gym(gymId)), payment);
       tx.create(ref, {
         ...payment,
         gymId,
+        onlyFor: ours ? null : owner,
+        // Without GC- it may be another business's customer.
+        payer: ours ? payment.payer ?? '' : '',
         // The price it was counted at, in case it is taken back later.
         monthlyCents: gymId ? this.monthlyCents : null,
         receivedAt: FieldValue.serverTimestamp(),
@@ -225,7 +255,7 @@ export class Billing {
         gymId, cents: shillings * 100, status: 'waiting', reason: null, createdAt: now,
       });
       tx.update(gym.ref, { prompts: { day: today, count: sent + 1, at: now } });
-      return { id, shillings, account };
+      return { id, shillings, account: accountName(account) };
     });
   }
 
@@ -248,7 +278,7 @@ export class Billing {
     if (!prompt.exists) return null;
     const { gymId } = prompt.data();
     const { account } = (await this.#gym(gymId).get()).data();
-    const result = await this.receive({ ...payment, typedAccount: account });
+    const result = await this.receive({ ...payment, typedAccount: accountName(account) });
     await prompt.ref.update({ status: 'paid', reason: null, code: payment.code });
     return result;
   }
@@ -266,7 +296,8 @@ export class Billing {
       const payment = (await tx.get(ref)).data();
       // Trying a payment this gym already has is not a guess.
       if (payment?.gymId === gymId) return payment.reversed ? 'notFound' : 'counted';
-      if (!payment || payment.gymId || payment.reversed) {
+      const others = payment?.onlyFor && payment.onlyFor !== gymId;
+      if (!payment || payment.gymId || payment.reversed || others) {
         tx.update(gym.ref, { wrongCodes: { day: today, count: wrong + 1 } });
         return 'notFound';
       }

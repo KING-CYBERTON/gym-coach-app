@@ -73,8 +73,8 @@ export const paymentIn = onRequest({ secrets: [urlToken] }, async (req, res) => 
 
   // Asked before the money moves, if Safaricom has switched this on.
   if (step === 'check') {
-    const known = await billing().knows(req.body?.BillRefNumber);
-    res.json(known
+    const accepted = await billing().accepts(req.body?.BillRefNumber);
+    res.json(accepted
       ? { ResultCode: '0', ResultDesc: 'Accepted' }
       : { ResultCode: 'C2B00012', ResultDesc: 'Rejected' });
     return;
@@ -117,6 +117,12 @@ export const paymentIn = onRequest({ secrets: [urlToken] }, async (req, res) => 
   // If saving fails, this throws and answers 500, so the payment is never
   // acknowledged without being recorded.
   const result = await billing().receive(payment);
+  if (result.notOurs) {
+    // Nothing about it is kept, not even its code.
+    logger.info('A payment that is not for Gym Coach');
+    res.json({ ResultCode: 0, ResultDesc: 'Success' });
+    return;
+  }
   const log = { code: payment.code, cents: payment.cents, gymId: result.gymId };
   if (result.repeated) logger.info('Payment already recorded', log);
   else if (result.gymId) logger.info('Payment received', log);
@@ -216,7 +222,7 @@ export const findMissedPayments = onSchedule(
       return;
     }
     const missed = await findMissed(daraja(), billing(), shortCode.value(), new Date());
-    logger.info(`Safaricom listed ${missed.found} payments, ${missed.codes.length} of them new`);
+    logger.info(`Safaricom listed ${missed.found} payments, ${missed.codes.length} of them new for Gym Coach`);
     if (missed.unread > 0) {
       logger.error('Some of Safaricom\'s payments could not be read', { count: missed.unread });
     }
