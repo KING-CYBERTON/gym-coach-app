@@ -99,8 +99,8 @@ use. There are two ways:
 With the Blaze plan active, run this in Google Cloud Shell:
 
 ```
-git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coach-live
-bash gym-coach-live/functions/setup.sh production
+git clone -b development https://github.com/KING-CYBERTON/gym-coach-app gym-coach-mpesa &&
+bash gym-coach-mpesa/functions/setup.sh production
 ```
 
 `production` takes real money on Paybill 4573835. Use the `development` branch to
