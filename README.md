@@ -148,8 +148,8 @@ tells instructors about the app. The app sends instructors to this address to
 manage their subscription, so keep "Pay monthly fee" in its header.
 
 Its price and free days are typed in, in `index.html`. Change them together
-with `functions/setup.sh`. Once the app is on Google Play, point its two
-"Tell me when it's out" buttons at the store page.
+with `functions/setup.sh`. Its two "Get it on Google Play"
+buttons open the store page.
 
 ## Alerts when a plan changes
 
