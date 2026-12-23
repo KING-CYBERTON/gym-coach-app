@@ -18,7 +18,6 @@ void main() {
     'at': paid,
   };
   MonthlyFee fee(Map<String, dynamic> more) => MonthlyFee.fromJson({
-    'account': 'GC-123456',
     'paidUntil': Timestamp.fromDate(
       DateTime.now().add(const Duration(days: 9)),
     ),
@@ -51,7 +50,10 @@ void main() {
       find.text('${formatDate(paid.toDate())}, code TKB4'),
       findsOneWidget,
     );
-    expect(find.textContaining('Paybill'), findsNothing);
+    for (final gone in ['Paybill', 'account number', 'M-Pesa']) {
+      expect(find.textContaining(gone), findsNothing);
+    }
+    expect(find.byType(TextField), findsNothing);
     expect(
       find.text('Manage your subscription at gymcoach.ayopa.co.ke.'),
       findsOneWidget,

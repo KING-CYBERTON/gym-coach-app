@@ -11,7 +11,8 @@ import 'clients_screen.dart';
 
 // Google Play doesn't let an app sell its own use any other way than through
 // Google, or link to where it is sold. Naming the website is allowed. So these
-// screens show what has been paid, but no price, Paybill, button or address:
+// screens show what has been paid, name the website without a link, and offer
+// no way to pay:
 // https://support.google.com/googleplay/android-developer/answer/10281818
 
 /// What the gym has paid and how it has used the app, for the instructor to
@@ -189,14 +190,6 @@ class FeeDetails extends StatelessWidget {
                 title: Text(late ? 'Was due' : 'Next due date'),
                 subtitle: Text(formatDate(fee.paidUntil.toLocal())),
               ),
-              const Divider(),
-              ListTile(
-                title: const Text('Your account number'),
-                subtitle: SelectableText(
-                  fee.account,
-                  style: numerals(30).copyWith(letterSpacing: 2),
-                ),
-              ),
               if (fee.creditCents > 0) ...[
                 const Divider(),
                 ListTile(
@@ -233,73 +226,9 @@ class FeeDetails extends StatelessWidget {
               ],
             ),
           ),
-        const SectionTitle('Paid with a wrong account number?'),
-        const _ClaimPayment(),
       ],
     );
   }
-}
-
-class _ClaimPayment extends StatefulWidget {
-  const _ClaimPayment();
-
-  @override
-  State<_ClaimPayment> createState() => _ClaimPaymentState();
-}
-
-class _ClaimPaymentState extends State<_ClaimPayment> {
-  final _code = TextEditingController();
-  bool _busy = false;
-  String? _problem;
-
-  @override
-  void dispose() {
-    _code.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _problem = null;
-    });
-    try {
-      await AccountScope.maybeOf(context)!.claimPayment(_code.text);
-      if (!mounted) return;
-      _code.clear();
-      showNote(context, 'Payment found and added to your gym');
-    } on AccountProblem catch (e) {
-      if (mounted) setState(() => _problem = e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      TextField(
-        controller: _code,
-        autocorrect: false,
-        textCapitalization: TextCapitalization.characters,
-        onSubmitted: (_) => _submit(),
-        decoration: const InputDecoration(
-          labelText: 'Code from the M-Pesa message',
-        ),
-      ),
-      if (_problem case final problem?) ...[
-        const SizedBox(height: 10),
-        NoteLine(problem, icon: Icons.error_outline),
-      ],
-      const SizedBox(height: 10),
-      OutlinedButton(
-        onPressed: _busy ? null : _submit,
-        child: Text(_busy ? 'One moment' : 'Find my payment'),
-      ),
-    ],
-  );
 }
 
 /// All a client sees while the gym is locked: the name of today's workout. The
