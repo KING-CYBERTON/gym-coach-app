@@ -70,8 +70,8 @@ use. There are two ways:
 - **The billing website**, <https://gymcoach.ayopa.co.ke>. The instructor
   logs in with their app login and taps Pay with M-Pesa, and the PIN prompt
   comes to their phone. The code is in `billing-site/`.
-- **Paybill 4573835**, from the M-Pesa menu, with the gym's own six-digit account
-  number.
+- **Paybill 4573835**, from the M-Pesa menu, with the gym's own account number,
+  like GC-920618. Capitals, spaces and the dash don't matter.
 
 1. Safaricom reports the payment to the `paymentIn` function.
 2. The function matches the account number and adds a month to that gym.
@@ -84,10 +84,14 @@ use. There are two ways:
   opens again when the payment arrives.
 - Paying less than a month's fee is kept until it adds up to a month. Paying
   for several months at once works.
-- A payment with a wrong account number is kept in `payments` with no gym. The
-  instructor can use it by entering its M-Pesa code.
-- A Till has no account numbers, so with a Till every payment needs its code
-  entered. Use a Paybill if you can.
+- The Paybill also takes payments that have nothing to do with Gym Coach. Those
+  don't start with GC-, so they are never refused, counted or saved.
+- A payment with GC- and a wrong number is kept in `payments` with no gym. An
+  instructor can use it by entering its M-Pesa code on the website. If they
+  typed their own number without GC-, only they can use it that way.
+- If they typed anything else, look the payment up in the M-Pesa portal, then
+  correct `paidUntil` and `locksAt` for that gym under `billing` in the Firebase
+  console.
 - Every 6 hours `findMissedPayments` asks Safaricom for the last 47 hours of
   payments and adds any that were never reported.
 - Safaricom doesn't tell us about a reversed payment. To take one back, open it

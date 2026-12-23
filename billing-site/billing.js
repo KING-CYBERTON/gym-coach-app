@@ -172,6 +172,8 @@ function render() {
   $('price').textContent = kes(terms.monthlyCents);
   $('credit').textContent = kes(fee.creditCents);
   $('credit-row').hidden = fee.creditCents === 0;
+  // Right after a payment, this is for a month that isn't due yet.
+  $('amount-label').textContent = late ? 'To pay now' : 'To add another month';
   $('amount').textContent = kes(amount);
 
   $('paybill').hidden = !terms.paybill;
