@@ -61,7 +61,6 @@ button {
   background: var(--ink); color: #fff; font: 600 1rem Barlow, system-ui, sans-serif; cursor: pointer;
 }
 form button { margin-top: .5rem; }
-button.second { background: #fff; color: var(--ink); }
 button.quiet { background: none; border-color: transparent; color: var(--ink); text-decoration: underline; padding: 0 .5rem; }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 3px solid #1c64d1; outline-offset: 2px; }
@@ -70,9 +69,7 @@ button:disabled { opacity: .55; cursor: default; }
 .note.bad { color: var(--warn); }
 .note.good { color: var(--paid); }
 
-details { border-top: 1px solid var(--line); margin-top: 1rem; }
-details + details { margin-top: 0; }
-summary { padding: .875rem 0; font-weight: 600; cursor: pointer; }
+.help { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { color: var(--soft); font-weight: 400; text-align: left; }

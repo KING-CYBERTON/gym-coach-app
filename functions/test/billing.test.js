@@ -477,7 +477,7 @@ const skipTheWait = () => db.doc(`billing/${coach.uid}`).update({ 'prompts.at': 
 
 test('the website asks for a PIN, and the payment counts once', async () => {
   const { result: price } = await callFor('openBilling', coach);
-  assert.deepEqual(price, { monthlyCents: 150000, paybill: '600000' });
+  assert.deepEqual(price, { monthlyCents: 150000 });
   const before = await gym();
   asked.length = 0;
   const { result: { id } } = await callFor('startPayment', coach, { phone: '0712 345 678' });

@@ -64,14 +64,10 @@ To work without touching real data, run
 Each instructor pays KES 300 a month. Every instructor login has its own account
 number, free days and due date, so three instructors pay three times.
 
-They pay outside the app, because Google Play doesn't let the app sell its own
-use. There are two ways:
-
-- **The billing website**, <https://gymcoach.ayopa.co.ke>. The instructor
-  logs in with their app login and taps Pay with M-Pesa, and the PIN prompt
-  comes to their phone. The code is in `billing-site/`.
-- **Paybill 4573835**, from the M-Pesa menu, with the gym's own account number,
-  like GC-920618. Capitals, spaces and the dash don't matter.
+They pay on the billing website, <https://gymcoach.ayopa.co.ke>, because Google
+Play doesn't let the app sell its own use. The instructor logs in with their app
+login and taps Pay with M-Pesa, and the PIN prompt comes to their phone. That is
+the only way to pay for now. The code is in `billing-site/`.
 
 1. Safaricom reports the payment to the `paymentIn` function.
 2. The function matches the account number and adds a month to that gym.
@@ -84,16 +80,14 @@ use. There are two ways:
   opens again when the payment arrives.
 - Paying less than a month's fee is kept until it adds up to a month. Paying
   for several months at once works.
-- The Paybill also takes payments that have nothing to do with Gym Coach. Those
-  don't start with GC-, so they are never refused, counted or saved.
-- A payment with GC- and a wrong number is kept in `payments` with no gym. An
-  instructor can use it by entering its M-Pesa code on the website. If they
-  typed their own number without GC-, only they can use it that way.
-- If they typed anything else, look the payment up in the M-Pesa portal, then
+- The Paybill, 4573835, also takes payments that have nothing to do with Gym
+  Coach. Prompts carry the gym's account number, like GC-920618. Payments
+  without GC- are never refused, counted or saved.
+- Every hour `findMissedPayments` asks Safaricom for the last 47 hours of
+  payments and adds any prompt payment whose result never reached us.
+- If a payment still isn't counted, look its code up in the M-Pesa portal, then
   correct `paidUntil` and `locksAt` for that gym under `billing` in the Firebase
   console.
-- Every 6 hours `findMissedPayments` asks Safaricom for the last 47 hours of
-  payments and adds any that were never reported.
 - Safaricom doesn't tell us about a reversed payment. To take one back, open it
   under `payments` in the Firebase console and add `reversed` = `true`
   (boolean). The gym loses what that payment gave it.
@@ -124,10 +118,9 @@ There is one Firebase project, so sandbox payments would also count on the gyms
 people really use. Check the dates under `billing` in the Firebase console
 before switching from `sandbox` to `production`.
 
-**The first real payment:** log in to the website as an instructor and open Pay
-by Paybill instead. Send KES 1 to that Paybill and account number, and wait for
-the page to show it. Then tap Pay with M-Pesa for the KES 299 left, which adds
-the month.
+**The first real payment:** log in to the website as an instructor, tap Pay with
+M-Pesa and enter your PIN. The due date moves a month and the payment shows
+under Past payments.
 
 Safaricom accepts the live address once: changing it later means deleting it
 first on the Daraja portal. Looking up missed payments may first need Safaricom
