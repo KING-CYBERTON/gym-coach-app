@@ -48,7 +48,7 @@ export class Daraja {
       ConfirmationURL: `${address}/confirm`,
       ValidationURL: `${address}/check`,
     });
-    if (String(answer.ResponseCode) !== '0') {
+    if (!accepted(answer.ResponseCode)) {
       throw new Error(`Safaricom refused: ${JSON.stringify(answer)}`);
     }
   }
@@ -72,7 +72,7 @@ export class Daraja {
       AccountReference: account,
       TransactionDesc: 'Gym Coach',
     });
-    if (String(answer.ResponseCode) !== '0') {
+    if (!accepted(answer.ResponseCode)) {
       throw new Error(`Safaricom refused the prompt (code ${answer.ResponseCode})`);
     }
   }
@@ -128,6 +128,9 @@ export class Daraja {
     return [...found.values()];
   }
 }
+
+/** The documents say "0", but the live service has also answered "00000000". */
+const accepted = (code) => /^0+$/.test(String(code));
 
 /** "2026-12-22 18:00:00" */
 const nairobiTime = (date) =>

@@ -69,11 +69,22 @@ if [[ "$(fb functions:secrets:access PAYMENT_URL_TOKEN 2>/dev/null || true)" != 
   printf '%s' "$token" | fb functions:secrets:set PAYMENT_URL_TOKEN --data-file=-
 fi
 
-npm run deploy
+# A project's first deploy often fails, because Google needs a few minutes to
+# give its own services access.
+for try in 1 2 3; do
+  if npm run deploy; then break; fi
+  if [[ "$try" == 3 ]]; then
+    echo "The deploy failed 3 times, so Safaricom was not contacted. Your keys are saved." >&2
+    echo "To finish later without typing them again, run this:" >&2
+    echo "  cd '$PWD' && npm run deploy && node connect.js $where $paybill $phone" >&2
+    exit 1
+  fi
+  echo "The deploy didn't finish. Trying again in 3 minutes. Leave this open."
+  sleep 180
+done
 
 if ! node connect.js "$where" "$paybill" "$phone"; then
-  echo "Safaricom didn't accept every registration. The Pay with M-Pesa button still"
-  echo "works. Payments made straight to the Paybill may not be seen until this is fixed."
+  echo "Safaricom didn't accept every step. The lines above say what that means."
 fi
 echo "Done: https://$project.web.app"
 echo "The same website opens at https://gymcoach.ayopa.co.ke once that address is"
