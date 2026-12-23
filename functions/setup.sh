@@ -84,8 +84,7 @@ for try in 1 2 3; do
 done
 
 if ! node connect.js "$where" "$paybill" "$phone"; then
-  echo "Safaricom didn't accept every registration. The Pay with M-Pesa button still"
-  echo "works. Payments made straight to the Paybill may not be seen until this is fixed."
+  echo "Safaricom didn't accept every step. The lines above say what that means."
 fi
 echo "Done: https://$project.web.app"
 echo "The same website opens at https://gymcoach.ayopa.co.ke once that address is"

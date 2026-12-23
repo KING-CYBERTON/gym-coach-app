@@ -27,7 +27,25 @@ const daraja = new Daraja({
   secret: secret('MPESA_CONSUMER_SECRET'),
 });
 const address = `https://africa-south1-${PROJECT}.cloudfunctions.net/paymentIn/${secret('PAYMENT_URL_TOKEN')}`;
-await daraja.reportPayments(shortCode, address);
-console.log(`Safaricom will report ${where} payments to ${shortCode}.`);
-await daraja.allowLookups(shortCode, phone, address);
-console.log('Missed payments can be looked up.');
+
+// One refusal doesn't stop the other step, so this can be run again.
+async function step(done, ifRefused, action) {
+  try {
+    await action();
+    console.log(done);
+  } catch (error) {
+    console.error(`${error.message}\n${ifRefused}`);
+    process.exitCode = 1;
+  }
+}
+
+await step(
+  `Safaricom will report ${where} payments to ${shortCode}.`,
+  'If this command connected the Paybill before, that is expected and it still works: Safaricom takes the live address only once.',
+  () => daraja.reportPayments(shortCode, address),
+);
+await step(
+  'Missed payments can be looked up.',
+  'Missed payments can\'t be looked up yet. Payments are still reported as they happen.',
+  () => daraja.allowLookups(shortCode, phone, address),
+);

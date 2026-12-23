@@ -310,6 +310,24 @@ test('an answer that can\'t be read is a failure, not an empty list', async () =
   assert.deepEqual(await look({ ResponseCode: '1001' }), []);
 });
 
+test('every way Safaricom says yes counts, and a refusal does not', async () => {
+  const daraja = (answer) => new Daraja({
+    where: 'production', key: 'k', secret: 's',
+    fetch: async (url) => new Response(url.includes('/oauth/') ? '{}' : JSON.stringify(answer)),
+  });
+  const register = (ResponseCode) =>
+    daraja({ ResponseCode }).reportPayments('600000', 'https://example.com');
+  await register('0');
+  await register('00000000');
+  await assert.rejects(register('1'));
+  await assert.rejects(register(undefined));
+  const lookups = (ResponseStatus) =>
+    daraja({ ResponseStatus }).allowLookups('600000', '254700000000', 'https://example.com');
+  await lookups('1000');
+  await lookups('1001');
+  await assert.rejects(lookups('500'));
+});
+
 test('a reversed payment is taken back, once', async () => {
   await call('openBilling', coach);
   const before = await gym();
