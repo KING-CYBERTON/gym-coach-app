@@ -4,19 +4,28 @@ rules_version = '2';
 // only while they are marked as paid, and only when the instructor's app has
 // unlocked that exercise for them, which happens when they get a plan that
 // includes it.
+//
+// Nobody can open or add one while the gym's monthly fee is late past the grace
+// days. That date is read from the login's own record, where the payment
+// functions copy it, because these rules may look at only two records.
 service firebase.storage {
   match /b/{bucket}/o {
     match /gyms/{gymId}/videos/{exerciseId}/{file} {
       function owns() {
-        return request.auth != null && request.auth.uid == gymId;
+        return request.auth != null && request.auth.uid == gymId && gymOpen();
       }
       function me() {
         return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      }
+      function gymOpen() {
+        let locksAt = me().get('gymLocksAt', null);
+        return locksAt == null || locksAt > request.time;
       }
       function unlocked() {
         let clientId = me().clientId;
         return me().gymId == gymId
           && clientId != null
+          && gymOpen()
           && opensFor(firestore.get(/databases/(default)/documents/gyms/$(gymId)/clients/$(clientId)).data);
       }
       function opensFor(client) {

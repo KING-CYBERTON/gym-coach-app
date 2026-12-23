@@ -4,6 +4,9 @@ rules_version = '2';
 // - An instructor owns the gym whose id is their own login id.
 // - A client can read their own details, food plan and workouts, and the gym's
 //   plans and exercises, and can record their own sets. Nothing else.
+// - When a gym's monthly fee is late past the grace days, none of its data
+//   opens, for the instructor or the clients. Nothing is deleted. A client can
+//   still get the name of today's workout, from the `todaysWorkout` function.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -19,10 +22,29 @@ service cloud.firestore {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && me().gymId == gymId
-        && me().clientId != null;
+        && me().clientId != null
+        && !locked(gymId);
+    }
+    function runs(gymId) {
+      return owns(gymId) && !locked(gymId);
     }
 
-    // A login's role is written once, at sign-up, and can't be changed.
+    // Written only by the payment functions. A gym without one yet is open.
+    function locked(gymId) {
+      let path = /databases/$(database)/documents/billing/$(gymId);
+      return exists(path) && get(path).data.locksAt < request.time;
+    }
+    match /billing/{gymId} {
+      allow get: if owns(gymId);
+    }
+
+    // The billing website watches a PIN prompt it asked for.
+    match /prompts/{id} {
+      allow get: if signedIn() && resource.data.gymId == request.auth.uid;
+    }
+
+    // A login's role is written once, at sign-up, and can't be changed. The
+    // payment functions add `gymLocksAt`, so the app knows when it is locked.
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow create: if signedIn() && request.auth.uid == uid
@@ -43,12 +65,20 @@ service cloud.firestore {
           && get(path).data.gymId == data.gymId
           && get(path).data.clientId == data.clientId;
       }
+
+      // Where to send this login's alerts. Only `alerts/` reads them.
+      match /phones/{phone} {
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     // Codes can be looked up one at a time but never listed.
     match /invites/{code} {
       allow get: if signedIn();
-      allow create: if owns(request.resource.data.gymId)
+      allow create: if runs(request.resource.data.gymId)
         && request.resource.data.keys().hasOnly(['gymId', 'clientId', 'usedBy'])
         && request.resource.data.clientId is string
         && request.resource.data.usedBy == null
@@ -58,15 +88,16 @@ service cloud.firestore {
         && request.resource.data.usedBy == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy'])
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.inviteCode == code;
-      allow delete: if owns(resource.data.gymId);
+      allow delete: if runs(resource.data.gymId);
     }
 
     match /gyms/{gymId} {
-      allow read, create, update: if owns(gymId);
+      allow read, create: if owns(gymId);
+      allow update: if runs(gymId);
 
       match /{name}/{id} {
         allow read, write: if name in ['exercises', 'plans', 'clients', 'workouts', 'foodPlans']
-          && owns(gymId);
+          && runs(gymId);
       }
 
       match /exercises/{id} {
