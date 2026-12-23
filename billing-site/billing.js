@@ -114,9 +114,7 @@ async function open(user) {
   usageFor = undefined;
   waitingFor = undefined;
   note('pay-note', '');
-  note('claim-note', '');
   $('pay').disabled = false;
-  $('code').value = '';
   if (!user) {
     show('login');
     return;
@@ -175,10 +173,6 @@ function render() {
   // Right after a payment, this is for a month that isn't due yet.
   $('amount-label').textContent = late ? 'To pay now' : 'To add another month';
   $('amount').textContent = kes(amount);
-
-  $('paybill').hidden = !terms.paybill;
-  $('paybill-number').textContent = terms.paybill ?? '';
-  $('account').textContent = fee.account;
 
   const payments = fee.recentPayments ?? (fee.lastPayment ? [fee.lastPayment] : []);
   $('no-payments').hidden = payments.length > 0;
@@ -282,19 +276,3 @@ function waitFor(id) {
   }, 90000);
   stops.push(() => { stop(); clearTimeout(slow); });
 }
-
-$('claim-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
-  note('claim-note', 'Checking…');
-  try {
-    await httpsCallable(functions, 'claimPayment')({ code: $('code').value });
-    $('code').value = '';
-    note('claim-note', 'Payment added. Thank you!', 'good');
-  } catch (e) {
-    note('claim-note', callProblem(e, "Couldn't check the code. Check your connection and try again."), 'bad');
-  } finally {
-    button.disabled = false;
-  }
-});

@@ -59,24 +59,7 @@
           <button id="pay" type="submit">Pay with M-Pesa</button>
           <p id="pay-note" class="note" role="status"></p>
         </form>
-        <details id="paybill">
-          <summary>Pay by Paybill instead</summary>
-          <p>In M-Pesa, choose Lipa na M-Pesa, then Pay Bill, and enter:</p>
-          <dl>
-            <div><dt>Business number</dt><dd id="paybill-number"></dd></div>
-            <div><dt>Account number</dt><dd id="account"></dd></div>
-          </dl>
-          <p>Type GC- as part of the account number, so we know the payment is for Gym Coach. This page updates by itself when it arrives.</p>
-        </details>
-        <details>
-          <summary>Forgot GC- or typed a wrong number?</summary>
-          <form id="claim-form">
-            <label for="code">Code from the M-Pesa message</label>
-            <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
-            <button type="submit" class="second">Use this payment</button>
-            <p id="claim-note" class="note" role="status"></p>
-          </form>
-        </details>
+        <p class="help">Paid, but it isn't under Past payments after 2 hours? Write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a> with the code from the M-Pesa message.</p>
       </section>
 
       <section class="card">

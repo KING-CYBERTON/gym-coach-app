@@ -142,10 +142,7 @@ async function instructor(request) {
 
 export const openBilling = onCall(async (request) => {
   await billing().open(await instructor(request));
-  return {
-    monthlyCents: monthlyKes.value() * 100,
-    paybill: shortCode.value() || null,
-  };
+  return { monthlyCents: monthlyKes.value() * 100 };
 });
 
 export const startPayment = onCall(
@@ -164,7 +161,7 @@ export const startPayment = onCall(
       case 'tooSoon':
         throw new HttpsError('resource-exhausted', 'Wait a minute before asking for another prompt.');
       case 'tooMany':
-        throw new HttpsError('resource-exhausted', 'Too many prompts today. Pay by Paybill instead.');
+        throw new HttpsError('resource-exhausted', 'Too many tries today. Try again tomorrow.');
       case 'noBilling':
         throw new HttpsError('failed-precondition', 'This gym has no account number yet.');
     }
@@ -187,6 +184,7 @@ export const startPayment = onCall(
   },
 );
 
+// Not on the website while instructors pay only by prompt.
 export const claimPayment = onCall(async (request) => {
   const gymId = await instructor(request);
   const code = String(request.data?.code ?? '').trim().toUpperCase();
@@ -211,7 +209,7 @@ export const claimPayment = onCall(async (request) => {
 // times. In Belgium because the timer may not be offered in Johannesburg.
 export const findMissedPayments = onSchedule(
   {
-    schedule: 'every 6 hours',
+    schedule: 'every 1 hours',
     region: 'europe-west1',
     secrets: [mpesaKey, mpesaSecret],
     maxInstances: 1,
