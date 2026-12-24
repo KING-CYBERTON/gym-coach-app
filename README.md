@@ -59,15 +59,15 @@ To work without touching real data, run
 `firebase emulators:start --only auth,firestore` and
 `flutter run --dart-define=EMULATOR=localhost`.
 
-## The monthly fee, by M-Pesa
+## The monthly fee
 
 Each instructor pays KES 300 a month. Every instructor login has its own account
 number, free days and due date, so three instructors pay three times.
 
 They pay on the website, at <https://gymcoach.ayopa.co.ke/billing>, because
 Google Play doesn't let the app sell its own use. The instructor logs in with their app
-login and taps Pay with M-Pesa, and the PIN prompt comes to their phone. That is
-the only way to pay for now. The code is in `billing-site/`.
+login and taps Pay with M-Pesa, and the PIN prompt comes to their phone. In Kenya that is
+the only way to pay. Elsewhere it is by card, as described below. The code is in `billing-site/`.
 
 1. Safaricom reports the payment to the `paymentIn` function.
 2. The function matches the account number and adds a month to that gym.
@@ -91,6 +91,48 @@ the only way to pay for now. The code is in `billing-site/`.
 - Safaricom doesn't tell us about a reversed payment. To take one back, open it
   under `payments` in the Firebase console and add `reversed` = `true`
   (boolean). The gym loses what that payment gave it.
+
+### Which way to pay, by region
+
+The billing page picks one from where the visitor is. Everyone pays the same
+KES 300, and a card's bank converts it.
+
+| Where | Page |
+|---|---|
+| Kenya | M-Pesa PIN prompt |
+| The rest of Africa | Paystack, by card |
+| Everywhere else | Stripe, by card |
+
+- Tanzania gets the Paystack page for now. M-Pesa there is run by Vodacom, and
+  Safaricom can't send a prompt to its numbers. It needs a separate agreement
+  with Vodacom Tanzania and its own code.
+- While Stripe is off, its visitors get Paystack, and the other way round.
+- Firebase Hosting finds the country from the internet address and serves
+  `region.json` from `billing-site/regions/ALL_{country}`. `billing-site/region.js`
+  turns it into a page. To see another country's page, set a cookie on the site
+  called `firebase-country-override`, for example to `ng`.
+- It is only a first choice. A link on the page offers the other way, and
+  `/billing#mpesa`, `#paystack` or `#stripe` opens one directly if it is on.
+- The app doesn't choose or sell anything, because of Google Play's rules. It
+  names the website, and the website does the rest.
+- Card payments get codes like PS7K2M9QXW4B. The same code is Paystack's
+  reference and Stripe's `client_reference_id`.
+
+**Switching cards on:** M-Pesa must be live first. In the folder it was set up
+from, run `git pull && bash cards.sh`. It asks for each secret key and then puts
+everything live. In production, test keys count as off, so pretend money never
+opens a gym.
+
+- **Paystack:** a Kenyan business account with international payments turned on.
+  In its dashboard set the webhook URL to
+  `https://africa-south1-gym-coach-dd1c5.cloudfunctions.net/cardIn/paystack`.
+- **Stripe:** it doesn't open accounts for businesses in Kenya, so this needs a
+  company in a country it serves. Add a webhook for
+  `checkout.session.completed` and `checkout.session.async_payment_succeeded` to
+  `https://africa-south1-gym-coach-dd1c5.cloudfunctions.net/cardIn/stripe`.
+
+The webhooks only make it quicker. A payment is also checked when the instructor
+comes back to the page, and every hour by `findMissedCards`.
 
 ### Switching it on
 

@@ -62,6 +62,13 @@ for name in MPESA_CONSUMER_KEY MPESA_CONSUMER_SECRET MPESA_PASSKEY; do
   fb functions:secrets:set "$name"
 done
 
+# Paying by card stays off until cards.sh is given real keys.
+for name in PAYSTACK_SECRET_KEY STRIPE_SECRET_KEY; do
+  if ! fb functions:secrets:access "$name" >/dev/null 2>&1; then
+    printf off | fb functions:secrets:set "$name" --data-file=-
+  fi
+done
+
 # Kept between runs, because Safaricom accepts the live address only once. Never
 # shared between test and real money, so a test payment can't count as real.
 if [[ "$(fb functions:secrets:access PAYMENT_URL_TOKEN 2>/dev/null || true)" != "$where-"* ]]; then
