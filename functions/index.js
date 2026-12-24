@@ -5,6 +5,10 @@
 // - `openBilling` gives a gym its account number and free days, and returns the
 //   price.
 // - `startPayment` sends the M-Pesa PIN prompt for the billing website.
+// - `startCardPayment` opens a Paystack or Stripe page for it instead.
+// - `cardIn` is the web address Paystack and Stripe call after a payment.
+// - `checkCardPayment` looks at once when the instructor comes back from there.
+// - `findMissedCards` finds card payments that neither of those caught.
 // - `claimPayment` lets an instructor use a payment that arrived without a
 //   right account number, by its M-Pesa code.
 // - `findMissedPayments` asks Safaricom for payments it never reported.
@@ -21,6 +25,7 @@ import { HttpsError, onCall, onRequest } from 'firebase-functions/https';
 import { defineInt, defineSecret, defineString, projectID } from 'firebase-functions/params';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { Billing, cleanPhone, findMissed, readPayment, readPromptResult } from './billing.js';
+import { isCardId, keyWorks, Paystack, readCardCall, Stripe } from './cards.js';
 import { Daraja } from './daraja.js';
 import { todaysWorkoutName } from './workout.js';
 
@@ -49,6 +54,22 @@ const daraja = () => new Daraja({
   key: mpesaKey.value().trim(),
   secret: mpesaSecret.value().trim(),
 });
+// "off", or anything else that isn't a key, leaves that way to pay switched off.
+const paystackKey = defineSecret('PAYSTACK_SECRET_KEY');
+const stripeKey = defineSecret('STRIPE_SECRET_KEY');
+const cardKeys = [paystackKey, stripeKey];
+/** Paystack and Stripe, if they are switched on. */
+const cards = () => {
+  const on = {};
+  for (const [name, Card, secret] of [['paystack', Paystack, paystackKey], ['stripe', Stripe, stripeKey]]) {
+    const key = secret.value().trim();
+    if (keyWorks(key, mpesaWhere.value())) on[name] = new Card({ key });
+  }
+  return on;
+};
+// Where the billing page can be, for coming back from paying by card.
+const SITES = ['https://gymcoach.ayopa.co.ke', 'https://gym-coach-dd1c5.web.app'];
+
 // Safaricom doesn't sign its calls. This hard-to-guess part of the address is
 // what shows that a call comes from them.
 const urlToken = defineSecret('PAYMENT_URL_TOKEN');
@@ -140,10 +161,26 @@ async function instructor(request) {
   return uid;
 }
 
-export const openBilling = onCall(async (request) => {
+export const openBilling = onCall({ secrets: cardKeys }, async (request) => {
   await billing().open(await instructor(request));
-  return { monthlyCents: monthlyKes.value() * 100 };
+  return {
+    monthlyCents: monthlyKes.value() * 100,
+    methods: [...(shortCode.value() ? ['mpesa'] : []), ...Object.keys(cards())],
+  };
 });
+
+async function startPrompt(gymId, method) {
+  const prompt = await billing().startPrompt(gymId, method);
+  switch (prompt.refused) {
+    case 'tooSoon':
+      throw new HttpsError('resource-exhausted', 'Wait a minute before asking for another prompt.');
+    case 'tooMany':
+      throw new HttpsError('resource-exhausted', 'Too many tries today. Try again tomorrow.');
+    case 'noBilling':
+      throw new HttpsError('failed-precondition', 'This gym has no account number yet.');
+  }
+  return prompt;
+}
 
 export const startPayment = onCall(
   { secrets: [mpesaKey, mpesaSecret, mpesaPasskey, urlToken] },
@@ -156,15 +193,7 @@ export const startPayment = onCall(
     if (!shortCode.value()) {
       throw new HttpsError('failed-precondition', 'M-Pesa payments are not switched on yet.');
     }
-    const prompt = await billing().startPrompt(gymId);
-    switch (prompt.refused) {
-      case 'tooSoon':
-        throw new HttpsError('resource-exhausted', 'Wait a minute before asking for another prompt.');
-      case 'tooMany':
-        throw new HttpsError('resource-exhausted', 'Too many tries today. Try again tomorrow.');
-      case 'noBilling':
-        throw new HttpsError('failed-precondition', 'This gym has no account number yet.');
-    }
+    const prompt = await startPrompt(gymId, 'mpesa');
     const token = urlToken.value().trim();
     try {
       await daraja().askForPin({
@@ -181,6 +210,61 @@ export const startPayment = onCall(
       throw new HttpsError('unavailable', "M-Pesa didn't accept the request. Try again in a minute.");
     }
     return { id: prompt.id };
+  },
+);
+
+export const startCardPayment = onCall({ secrets: cardKeys }, async (request) => {
+  const gymId = await instructor(request);
+  const { method } = request.data ?? {};
+  const on = cards();
+  if (!Object.hasOwn(on, method)) {
+    throw new HttpsError('failed-precondition', 'Card payments are not switched on yet.');
+  }
+  const { origin } = request.rawRequest.headers;
+  const local = process.env.FUNCTIONS_EMULATOR === 'true' && origin;
+  const site = local || (SITES.includes(origin) ? origin : SITES[0]);
+  const { id, cents, account } = await startPrompt(gymId, method);
+  try {
+    const { url, ref } = await on[method].start({
+      id, cents, account, email: request.auth.token.email, page: `${site}/billing`,
+    });
+    await billing().cardStarted(id, ref);
+    return { url };
+  } catch (e) {
+    logger.error('A card page could not be opened', { id, method, problem: e.message });
+    await billing().promptFailed(id, 'notSent');
+    throw new HttpsError('unavailable', "The payment page didn't open. Try again in a minute.");
+  }
+});
+
+export const checkCardPayment = onCall({ secrets: cardKeys }, async (request) => {
+  const gymId = await instructor(request);
+  const id = request.data?.id;
+  if (!isCardId(id)) throw new HttpsError('invalid-argument', 'That is not a payment.');
+  await billing().settleCard(id, cards(), gymId);
+});
+
+// Anyone can call this, so all it takes from the call is which payment to ask
+// Paystack or Stripe about. If asking fails, this answers 500 and they call
+// again later.
+export const cardIn = onRequest({ secrets: cardKeys }, async (req, res) => {
+  const [method] = req.path.split('/').filter(Boolean);
+  if (req.method !== 'POST' || !['paystack', 'stripe'].includes(method)) {
+    res.status(404).end();
+    return;
+  }
+  const id = readCardCall(method, req.body);
+  if (id && await billing().settleCard(id, cards())) logger.info('Card payment received', { id });
+  res.json({});
+});
+
+// In Belgium for the same reason as `findMissedPayments`.
+export const findMissedCards = onSchedule(
+  { schedule: 'every 1 hours', region: 'europe-west1', secrets: cardKeys, maxInstances: 1 },
+  async () => {
+    const { settled, problems } = await billing().settleCards(cards());
+    if (settled.length > 0) logger.warn('Added card payments that were never reported', { settled });
+    if (problems.length > 0) logger.error('Some card payments could not be checked', { problems });
   },
 );
 

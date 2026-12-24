@@ -47,26 +47,32 @@
       </section>
 
       <section class="card">
-        <h2>Pay with M-Pesa</h2>
+        <h2 id="pay-title">Pay with M-Pesa</h2>
         <dl>
           <div><dt>Monthly fee</dt><dd id="price"></dd></div>
           <div id="credit-row"><dt>Already paid towards it</dt><dd id="credit"></dd></div>
           <div class="total"><dt id="amount-label">To pay now</dt><dd id="amount"></dd></div>
         </dl>
+        <p id="cards-off" class="help" hidden>Card payments aren't switched on yet. You can pay from a Kenyan M-Pesa number, or write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a>.</p>
+        <form id="card-form" hidden>
+          <p>You pay on <span id="card-name"></span>'s secure page, then come back here. The fee is in Kenyan shillings, so your bank may convert it to your own currency.</p>
+          <button id="card" type="submit"></button>
+        </form>
         <form id="pay-form">
           <label for="phone">M-Pesa phone number</label>
           <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="0712 345 678" required>
           <button id="pay" type="submit">Pay with M-Pesa</button>
-          <p id="pay-note" class="note" role="status"></p>
         </form>
-        <p class="help">Paid, but it isn't under Past payments after 2 hours? Write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a> with the code from the M-Pesa message.</p>
+        <p id="pay-note" class="note" role="status"></p>
+        <p id="other" hidden><a id="other-link"></a></p>
+        <p class="help">Paid, but it isn't under Past payments after 2 hours? Write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a> with <span id="proof">the code from the M-Pesa message</span>.</p>
       </section>
 
       <section class="card">
         <h2>Past payments</h2>
         <p id="no-payments">No payments yet.</p>
         <table id="payments">
-          <thead><tr><th>Date</th><th>M-Pesa code</th><th class="number">Amount</th></tr></thead>
+          <thead><tr><th>Date</th><th>Code</th><th class="number">Amount</th></tr></thead>
           <tbody></tbody>
         </table>
       </section>

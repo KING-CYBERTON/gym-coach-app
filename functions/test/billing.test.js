@@ -9,6 +9,7 @@ import {
   addMonths, applyPayment, Billing, cleanPhone, findMissed, readPayment, removePayment,
   shillingsDue,
 } from '../billing.js';
+import { keyWorks, Stripe } from '../cards.js';
 import { Daraja } from '../daraja.js';
 import { todaysWorkoutName } from '../workout.js';
 
@@ -442,12 +443,16 @@ test('a gym opened before payments were listed can still pay', async () => {
   assert.deepEqual((await gym()).recentPayments, [(await gym()).lastPayment]);
 });
 
-// Stands in for Safaricom at DARAJA_HOST and keeps the prompts it is asked for.
+// Stands in for Safaricom, Paystack and Stripe, and keeps what it is asked for.
 const asked = [];
 let promptAnswer = { ResponseCode: '0' };
 const safaricomServer = createServer(async (req, res) => {
   let body = '';
   for await (const part of req) body += part;
+  if (/^\/(paystack|stripe)\//.test(req.url)) {
+    res.end(JSON.stringify(cardAnswer(req.url, body)));
+    return;
+  }
   if (req.url.includes('/stkpush/')) asked.push(JSON.parse(body));
   res.end(JSON.stringify(req.url.includes('/oauth/') ? { access_token: 't' } : promptAnswer));
 });
@@ -477,7 +482,7 @@ const skipTheWait = () => db.doc(`billing/${coach.uid}`).update({ 'prompts.at': 
 
 test('the website asks for a PIN, and the payment counts once', async () => {
   const { result: price } = await callFor('openBilling', coach);
-  assert.deepEqual(price, { monthlyCents: 150000 });
+  assert.deepEqual(price, { monthlyCents: 150000, methods: ['mpesa', 'paystack', 'stripe'] });
   const before = await gym();
   asked.length = 0;
   const { result: { id } } = await callFor('startPayment', coach, { phone: '0712 345 678' });
@@ -541,4 +546,111 @@ test('phone numbers and amounts are worked out', () => {
   assert.equal(shillingsDue(150000, 0), 1500);
   assert.equal(shillingsDue(150000, 49950), 1001);
   assert.equal(shillingsDue(150000, 200000), 1);
+});
+
+// The payment page that was opened last, as Paystack or Stripe would know it.
+let page;
+function cardAnswer(url, body) {
+  if (url === '/paystack/transaction/initialize') {
+    page = { ...JSON.parse(body), status: 'abandoned' };
+    return { data: { authorization_url: 'https://checkout.paystack.com/x' } };
+  }
+  if (url.startsWith('/paystack/transaction/verify/')) return { data: page };
+  if (url === '/stripe/v1/checkout/sessions') {
+    page = { ...Object.fromEntries(new URLSearchParams(body)), id: 'cs_1', payment_status: 'unpaid' };
+    return { id: 'cs_1', url: 'https://checkout.stripe.com/x' };
+  }
+  assert.equal(url, '/stripe/v1/checkout/sessions/cs_1');
+  return page;
+}
+const cardCall = (method, body) => fetch(`${functions}/cardIn/${method}`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+});
+
+test('a Paystack payment counts once, and only after Paystack says it is paid', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  const { result: { url } } = await callFor('startCardPayment', coach, { method: 'paystack' });
+  assert.equal(url, 'https://checkout.paystack.com/x');
+  const id = page.reference;
+  assert.match(id, /^PS[A-Z2-9]{10}$/);
+  assert.equal(page.amount, 150000);
+  assert.equal(page.currency, 'KES');
+  assert.equal(page.callback_url, `https://gymcoach.ayopa.co.ke/billing?paid=${id}`);
+
+  // Someone claims it was paid.
+  const claim = { event: 'charge.success', data: { reference: id, status: 'success' } };
+  assert.equal((await cardCall('paystack', claim)).status, 200);
+  assert.deepEqual((await gym()).paidUntil, before.paidUntil);
+  // Paid, but less than was asked, or in another currency.
+  for (const wrong of [{ amount: 100 }, { currency: 'NGN' }]) {
+    const right = page;
+    page = { ...page, status: 'success', ...wrong };
+    assert.equal((await cardCall('paystack', claim)).status, 500);
+    page = right;
+  }
+  assert.deepEqual((await gym()).paidUntil, before.paidUntil);
+
+  page.status = 'success';
+  const rival = await signUp();
+  await db.doc(`users/${rival.uid}`).set({ gymId: rival.uid, clientId: null });
+  assert.equal(await call('checkCardPayment', rival, { id }), 'OK');
+  assert.deepEqual((await gym()).paidUntil, before.paidUntil);
+
+  await Promise.all([
+    cardCall('paystack', claim), cardCall('paystack', claim), call('checkCardPayment', coach, { id }),
+  ]);
+  const after = await gym();
+  assert.equal(after.paidUntil.toMillis(), addMonths(before.paidUntil.toDate(), 1).getTime());
+  assert.deepEqual(after.recentPayments.map((p) => [p.code, p.cents]), [[id, 150000]]);
+  assert.equal((await prompt(id)).status, 'paid');
+  assert.equal((await db.doc(`payments/${id}`).get()).data().method, 'paystack');
+});
+
+test('a Stripe payment nobody reported is found', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  const { result: { url } } = await callFor('startCardPayment', coach, { method: 'stripe' });
+  assert.equal(url, 'https://checkout.stripe.com/x');
+  const id = page.client_reference_id;
+  assert.match(id, /^ST[A-Z2-9]{10}$/);
+  assert.equal(page['line_items[0][price_data][currency]'], 'kes');
+  assert.equal(page['line_items[0][price_data][unit_amount]'], '150000');
+  process.env.STRIPE_HOST = 'http://127.0.0.1:5999/stripe';
+  const cards = { stripe: new Stripe({ key: 'sk_test_x' }) };
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 30 });
+  assert.deepEqual(await billing.settleCards(cards), { settled: [], problems: [] });
+  page.payment_status = 'paid';
+  assert.deepEqual(await billing.settleCards(cards), { settled: [id], problems: [] });
+  assert.deepEqual(await billing.settleCards(cards), { settled: [], problems: [] });
+  assert.equal((await cardCall('stripe', { data: { object: page } })).status, 200);
+  const after = await gym();
+  assert.equal(after.paidUntil.toMillis(), addMonths(before.paidUntil.toDate(), 1).getTime());
+  assert.equal(after.recentPayments.length, 1);
+});
+
+test('card payments are only for instructors, and calls about nothing are ignored', async () => {
+  await call('openBilling', coach);
+  const start = (who, method) => call('startCardPayment', who, { method });
+  assert.equal(await start(null, 'paystack'), 'UNAUTHENTICATED');
+  assert.equal(await start(coach, 'constructor'), 'FAILED_PRECONDITION');
+  assert.equal(await call('checkCardPayment', coach, { id: '../x' }), 'INVALID_ARGUMENT');
+  assert.equal((await cardCall('paystack', { data: { reference: 'another-shop' } })).status, 200);
+  assert.equal((await cardCall('paystack', { data: { reference: 'PSAAAAAAAAAA' } })).status, 200);
+  assert.equal((await cardCall('other', {})).status, 404);
+  // Opening a card page doesn't hold up a PIN prompt, or another card page.
+  assert.equal(await start(coach, 'paystack'), 'OK');
+  assert.equal(await start(coach, 'stripe'), 'OK');
+  assert.equal(await call('startPayment', coach, { phone: '0712345678' }), 'OK');
+  await db.doc(`billing/${coach.uid}`).update({ 'prompts.count': 10 });
+  assert.equal(await start(coach, 'paystack'), 'RESOURCE_EXHAUSTED');
+});
+
+test('pretend cards never count as real money', () => {
+  assert.equal(keyWorks('sk_live_a1', 'production'), true);
+  assert.equal(keyWorks('rk_live_a1', 'production'), true);
+  assert.equal(keyWorks('sk_test_a1', 'production'), false);
+  assert.equal(keyWorks('sk_test_a1', 'sandbox'), true);
+  assert.equal(keyWorks('pk_live_a1', 'production'), false);
+  assert.equal(keyWorks('off', 'sandbox'), false);
 });
