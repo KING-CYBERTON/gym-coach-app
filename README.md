@@ -48,7 +48,8 @@ payment functions. A late Gym Coach fee closes it too.
   can back one up online, one at a time, and delete that copy at any time.
 - **Meal plans:** nine ready-made food plans for weight loss, body tone and
   muscle building, with Kenyan food, in `lib/meal_library.dart`. The
-  instructor starts a client's food plan from one and changes it from there.
+  instructor browses them under Meal plans in the Plans tab and gives one to a
+  client, or starts from the client's own food plan, and changes it from there.
   They are general plans, not medical advice. Their calories are rounded
   estimates from USDA FoodData Central, which is in the public domain.
 - **Logins:** the instructor signs up and gives each client a code. The client

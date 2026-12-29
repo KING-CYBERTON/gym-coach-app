@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../meal_library.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
 import 'exercises_screen.dart';
+import 'meal_library_screen.dart';
 
 class PlansScreen extends StatelessWidget {
   const PlansScreen({super.key});
@@ -23,6 +25,24 @@ class PlansScreen extends StatelessWidget {
       ),
       body: PageBody(
         children: [
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.restaurant_menu),
+              title: const Text('Meal plans'),
+              subtitle: Text(
+                '${mealLibrary.length} ready-made food plans for weight loss, '
+                'body tone and muscle building',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const MealLibraryScreen(),
+                ),
+              ),
+            ),
+          ),
+          const SectionTitle('Workout plans'),
           if (store.plans.isEmpty)
             EmptyNote(
               title: 'No plans yet',
