@@ -1,8 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Asked for the first time the instructor records an exercise video.
-         Phones without a camera can still install the app. -->
+    <!-- Asked for the first time the instructor records an exercise video, or
+         a member scans their gym's check-in code. Phones without a camera can
+         still install the app. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- light_compressor_v2 asks for these to work in the background, which
@@ -12,6 +13,11 @@
     <!-- Asked for the first time a client records a voice note about why
          they train. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Asked for when a member checks in at their gym by "I'm at the gym".
+         Used once for that check, and never kept. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <!-- Asked for when a client turns on reminders. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Asked for when a client first walks a walking exercise, so the

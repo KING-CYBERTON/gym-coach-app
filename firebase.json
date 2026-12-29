@@ -21,6 +21,11 @@
       "codebase": "mcp",
       "source": "mcp",
       "ignore": ["node_modules", "test", "*.log"]
+    },
+    {
+      "codebase": "checkin",
+      "source": "checkin",
+      "ignore": ["node_modules", "test", "*.log"]
     }
   ],
   "hosting": {

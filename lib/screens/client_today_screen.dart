@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../app.dart';
 import '../models.dart';
 import '../motivations.dart';
 import '../step_counter.dart';
@@ -11,6 +12,7 @@ import '../widgets/account_button.dart';
 import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
+import 'check_in_screen.dart';
 import 'food_screen.dart';
 import 'motivations_screen.dart';
 import 'reminders_screen.dart';
@@ -125,6 +127,18 @@ class ClientTodayScreen extends StatelessWidget {
         leading: AccountButton.orBack(context),
         title: Text(c.name),
         actions: [
+          // Only with a login: the trial has no gym to check in at.
+          if (AccountScope.maybeOf(context) case final account?)
+            IconButton(
+              tooltip: 'Check in at the gym',
+              icon: const Icon(Icons.how_to_reg_outlined),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => CheckInScreen(account),
+                ),
+              ),
+            ),
           Center(child: StageLabel(c, fontSize: 16)),
           const SizedBox(width: 16),
         ],
