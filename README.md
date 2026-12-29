@@ -185,6 +185,56 @@ Google Play lets the app link to those two pages only while they don't lead to
 a payment, so they must not link to the billing page or to the landing page, which links to
 it.
 
+## The web office for gyms (GymDesk, name to be chosen)
+
+`erp-site/` is a website for a gym's front desk and office, sold as its own
+product and paid for separately from the Gym Coach monthly fee. Its name is a
+placeholder, set in one place: `BRAND` in `erp-site/config.js` (and the
+`<title>` in `erp-site/index.html`).
+
+It uses the same Firebase project and the same records as the app. Members are
+the app's clients: a member added on the website shows in the instructor's
+app, and a payment recorded on either side moves the same paid-to date.
+
+- **Front desk:** check members and staff in and out with a card tap, or by
+  name. Shows who is in the gym now, and checks everyone out at closing.
+- **Members:** membership status, paid-to date, plan, card and last visit.
+- **Instructors and staff:** roles, phone, what they teach, their classes.
+- **Classes:** the weekly timetable, with a warning when an instructor would
+  teach two classes at once.
+- **Cards:** give a card to a member or staff member, and block a lost one.
+- **Plans and payments:** membership plans, and payments by cash, M-Pesa, card
+  or bank, recorded by hand. Nothing is charged from here.
+- **Reports:** visits by day and hour, average stay, money by month, and who
+  runs out this week. Members, payments and visits download as CSV.
+
+The rules are in `erp-site/logic.js`, tested with `node --test` in `erp-site`
+(nothing to install). `erp-site/?demo` opens it with a made-up gym, kept in
+the page. Opened from `localhost`, it uses the emulators.
+
+**Who can open it:** a gym's own instructor login, while `erp/{gymId}` has an
+`activeUntil` time in the future. Only the server writes that document, so for
+now it is switched on by hand in the Firebase console: add a document with the
+gym's id under `erp`, with `activeUntil` as a timestamp. A late Gym Coach fee
+closes it too.
+
+**Cards:** RFID cards at 13.56 MHz (MIFARE Classic 1K or NTAG215) with a USB
+reader that types the card's number and Enter, like a keyboard. Any such
+reader works with no driver. Keep one reader model, because readers differ in
+how they write the number. A card's number is easy to copy, so a card only
+checks people in and out; it never logs anyone in to the office.
+
+**Putting it online:** a second Hosting site in the same project, so it gets
+its own address:
+
+```
+npx firebase hosting:sites:create gym-coach-office --project gym-coach-dd1c5
+npx firebase deploy --config firebase.erp.json --only hosting --project gym-coach-dd1c5
+```
+
+Publish `firestore.rules` at the same time, and deploy `accounts/` again so a
+deleted account takes the office's records with it.
+
 ## Google Play
 
 Builds of `main` also make an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
@@ -206,5 +256,6 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `alerts/` | The message to a client when their plan changes |
 | `accounts/` | Deleting a login and its data |
 | `billing-site/` | The website: the landing page, paying the monthly fee, the privacy policy, and deleting an account |
+| `erp-site/` | The web office for gyms: front desk, members, staff, classes, cards, payments, reports |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

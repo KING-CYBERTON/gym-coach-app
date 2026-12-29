@@ -5,13 +5,16 @@
 //   every client's records. The clients' logins stay, without a gym, because
 //   they belong to the clients.
 // - `payments/{code}` stays, as a record of money received, without the name of
-//   who paid.
+//   who paid. So do a gym's member payments from the web office, without the
+//   member's name, until the gym itself is deleted.
 //
 // The login goes last. If anything before it fails, the person can still log in
 // and delete again, and each step can be repeated.
 import { FieldValue } from 'firebase-admin/firestore';
 
-const RECORDS = ['clients', 'workouts', 'foodPlans', 'plans', 'exercises'];
+const RECORDS = ['clients', 'workouts', 'foodPlans', 'plans', 'exercises',
+  // The web office's records (erp-site/).
+  'staff', 'cards', 'visits', 'classes', 'membershipPlans', 'memberships', 'memberPayments'];
 
 export class Accounts {
   constructor(db, auth, bucket) {
@@ -40,6 +43,18 @@ export class Accounts {
     await this.#deleteAll(gym.collection('workouts').where('clientId', '==', clientId));
     await this.#deleteAll(this.#invites(gymId).where('clientId', '==', clientId));
     await gym.collection('foodPlans').doc(clientId).delete();
+    // What the web office keeps about them as a member.
+    const asMember = (name) => gym.collection(name)
+      .where('holderType', '==', 'member').where('holderId', '==', clientId);
+    await this.#deleteAll(asMember('visits'));
+    await this.#deleteAll(asMember('cards'));
+    await gym.collection('memberships').doc(clientId).delete();
+    const writer = this.db.bulkWriter();
+    const paid = await gym.collection('memberPayments').where('clientId', '==', clientId).get();
+    for (const p of paid.docs) {
+      writer.update(p.ref, { clientId: FieldValue.delete(), name: FieldValue.delete() });
+    }
+    await writer.close();
     await gym.collection('clients').doc(clientId).delete();
   }
 
@@ -52,6 +67,7 @@ export class Accounts {
     await this.bucket.deleteFiles({ prefix: `gyms/${gym.id}/` });
     await this.#deleteAll(this.#invites(gym.id));
     await this.#deleteBilling(gym.id);
+    await this.db.doc(`erp/${gym.id}`).delete();
     for (const name of RECORDS) await this.db.recursiveDelete(gym.collection(name));
     await gym.delete();
   }

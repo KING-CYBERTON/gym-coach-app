@@ -38,6 +38,17 @@ service cloud.firestore {
       allow get: if owns(gymId);
     }
 
+    // The web office for gyms (erp-site/) is a paid add-on, separate from the
+    // monthly fee. Only the payment side writes this: until `activeUntil`, the
+    // gym's own login can use the office's records.
+    function officeOn(gymId) {
+      let path = /databases/$(database)/documents/erp/$(gymId);
+      return exists(path) && get(path).data.activeUntil > request.time;
+    }
+    match /erp/{gymId} {
+      allow get: if owns(gymId);
+    }
+
     // The billing website watches a PIN prompt it asked for.
     match /prompts/{id} {
       allow get: if signedIn() && resource.data.gymId == request.auth.uid;
@@ -98,6 +109,13 @@ service cloud.firestore {
       match /{name}/{id} {
         allow read, write: if name in ['exercises', 'plans', 'clients', 'workouts', 'foodPlans']
           && runs(gymId);
+      }
+
+      // The office's own records. Members are the app's clients, above.
+      match /{office}/{id} {
+        allow read, write: if office in ['staff', 'cards', 'visits', 'classes', 'membershipPlans',
+            'memberships', 'memberPayments']
+          && runs(gymId) && officeOn(gymId);
       }
 
       match /exercises/{id} {
