@@ -82,16 +82,16 @@ class StepTracker extends ChangeNotifier {
   StepTracker(
     this.store,
     this.clientId, {
-    StepSource source = const PhoneSteps(),
+    this.source = const PhoneSteps(),
     this.saveEvery = const Duration(seconds: 10),
-  }) : _source = source {
+  }) {
     store.addListener(_check);
     _check();
   }
 
   final Store store;
   final String clientId;
-  final StepSource _source;
+  final StepSource source;
 
   /// How long counted steps wait before they are saved, so a walk doesn't
   /// send a change with every step.
@@ -141,13 +141,13 @@ class StepTracker extends ChangeNotifier {
 
   Future<void> _begin(String workoutId, String itemId) async {
     _set(StepsState.checking);
-    final available = _available ??= await _source.available();
+    final available = _available ??= await source.available();
     if (!_still(workoutId, itemId)) return;
     if (!available) {
       _set(StepsState.unavailable);
       return;
     }
-    final allowed = await _source.allowed();
+    final allowed = await source.allowed();
     if (!_still(workoutId, itemId)) return;
     if (allowed) {
       _listen();
@@ -161,7 +161,7 @@ class StepTracker extends ChangeNotifier {
     final (workoutId, itemId) = (_workoutId, _itemId);
     if (workoutId == null || itemId == null) return;
     if (state != StepsState.notAllowed && state != StepsState.refused) return;
-    final yes = await _source.allowed(ask: true);
+    final yes = await source.allowed(ask: true);
     if (!_still(workoutId, itemId)) return;
     if (yes) {
       _listen();
@@ -173,7 +173,7 @@ class StepTracker extends ChangeNotifier {
   void _listen() {
     if (_sub != null) return;
     _lastTotal = null;
-    _sub = _source.totals().listen(
+    _sub = source.totals().listen(
       _onTotal,
       onError: (Object e, StackTrace s) {
         report('Counting steps', e, s);
