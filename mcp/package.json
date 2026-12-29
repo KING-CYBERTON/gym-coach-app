@@ -1,0 +1,22 @@
+{
+  "name": "gym-coach-mcp",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": "24"
+  },
+  "scripts": {
+    "test": "firebase --project demo-gym-coach --config ../firebase.json emulators:exec --only functions:mcp,hosting,firestore,auth \"node --test test/*.test.js\"",
+    "deploy": "firebase --project gym-coach-dd1c5 --config ../firebase.json deploy --only functions:mcp,functions:accounts,hosting"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "firebase-admin": "^14.7.0",
+    "firebase-functions": "^7.4.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "firebase-tools": "^16.0.1"
+  }
+}

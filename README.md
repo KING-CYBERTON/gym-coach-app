@@ -52,7 +52,8 @@ flutter run --dart-define=TRIAL=true
 
 Before committing: `flutter analyze`, `flutter test`, `npm test` in
 `rules_test` when `firestore.rules` changed, and `npm test` in `functions` when
-the payment code changed (both need Node and Java 25).
+the payment code changed (both need Node and Java 25). `alerts`, `accounts` and
+`mcp` have the same `npm test`.
 
 ## Firebase
 
@@ -215,8 +216,12 @@ until it is paid for, and off until the instructor switches it on.
   the website for paying but never links to it.
 - **Gating the assistant itself:** `assistantOpen(modules, billing)` in
   `functions/billing.js` is true only when it is paid for, switched on and the
-  gym isn't locked. The assistant's sign-in and every request to it should
-  check it.
+  gym isn't locked. `checkOpen` in `mcp/gym.js` holds the same rule for the
+  assistant's sign-in and every request to it. Change them together.
+- **Opening it for a gym without a payment,** such as your own: in the Firebase
+  console, under `modules`, add a document with the gym's id. Give it
+  `assistantPaidUntil` (timestamp), `assistantCreditCents` = 0 (number) and
+  `assistantOn` = true (boolean).
 
 ## The landing page
 
@@ -276,6 +281,40 @@ Google Play lets the app link to those two pages only while they don't lead to
 a payment, so they must not link to the billing page or to the landing page, which links to
 it.
 
+## Using a gym from Claude
+
+`mcp/` is an MCP server, which lets Claude and other assistants work with one
+instructor's gym: see who is training, look up clients and past workouts, and
+write plans, food plans and exercises. Its address is
+`https://gymcoach.ayopa.co.ke/mcp`.
+
+- An instructor adds that address as a custom connector in Claude's settings and
+  logs in on `billing-site/connect.html`, where they also choose whether it may
+  make changes. The same page lists the connections and ends them.
+- Only instructors can connect, and only to their own gym. The gym must have paid
+  for the Claude assistant and switched it on. A locked gym is closed here too. Nothing can be deleted this way.
+- Only Claude, ChatGPT and programs on the instructor's own computer can
+  connect. The list is in `mcp/oauth.js`.
+- A connection ends after 90 days without use, and within an hour of a new
+  password. It is kept under `agentConnections` in Firestore.
+- The server's code doesn't go through `firestore.rules`. `mcp/gym.js` opens only
+  the gym of the connection, and follows the rules of `lib/store.dart`. Change
+  them together, also when `lib/models.dart` changes.
+
+With the Blaze plan active, from the top folder:
+
+```
+npm ci --prefix accounts
+npm ci --prefix mcp
+cd mcp
+npx firebase login --no-localhost
+npm run deploy
+```
+
+This also publishes the website, and account deletion, which now ends the
+connections too. It runs in Belgium, because a Firebase website can't pass
+requests on to Johannesburg.
+
 ## Google Play
 
 Builds of `main` also make an unsigned bundle, `gym-coach-play-unsigned.aab`, on the
@@ -297,6 +336,7 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `lib/motivations.dart` | A client's recordings about why they train, and their backups |
 | `alerts/` | The message to a client when their plan changes |
 | `accounts/` | Deleting a login and its data |
-| `billing-site/` | The website: the landing page, paying the monthly fee, the privacy policy, and deleting an account |
+| `mcp/` | Using a gym from Claude and other assistants |
+| `billing-site/` | The website: the landing page, paying the monthly fee, connecting Claude, the privacy policy, and deleting an account |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |

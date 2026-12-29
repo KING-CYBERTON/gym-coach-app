@@ -16,12 +16,23 @@
       "codebase": "accounts",
       "source": "accounts",
       "ignore": ["node_modules", "test", "*.log"]
+    },
+    {
+      "codebase": "mcp",
+      "source": "mcp",
+      "ignore": ["node_modules", "test", "*.log"]
     }
   ],
   "hosting": {
     "public": "billing-site",
     "cleanUrls": true,
     "i18n": { "root": "/regions" },
+    "rewrites": [
+      { "source": "/mcp", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/oauth/**", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/.well-known/oauth-*", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/.well-known/oauth-*/**", "function": { "functionId": "mcp", "region": "europe-west1" } }
+    ],
     "headers": [
       {
         "source": "**",
@@ -41,6 +52,7 @@
     "firestore": { "port": 8080 },
     "storage": { "port": 9199 },
     "functions": { "port": 5001 },
+    "hosting": { "port": 5000 },
     "ui": { "enabled": false },
     "singleProjectMode": true
   }

@@ -23,6 +23,7 @@ state() { # secret name
 npm ci --no-audit --no-fund
 npm ci --no-audit --no-fund --prefix ../accounts
 npm ci --no-audit --no-fund --prefix ../alerts
+npm ci --no-audit --no-fund --prefix ../mcp
 
 for card in Paystack Stripe; do
   name="$(echo "$card" | tr '[:lower:]' '[:upper:]')_SECRET_KEY"

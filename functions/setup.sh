@@ -38,9 +38,10 @@ ask() { # question, pattern
 }
 
 npm ci --no-audit --no-fund
-# Deployed together, because both groups and the website share one project.
+# Deployed together, because all groups and the website share one project.
 npm ci --no-audit --no-fund --prefix ../accounts
 npm ci --no-audit --no-fund --prefix ../alerts
+npm ci --no-audit --no-fund --prefix ../mcp
 npx firebase login --no-localhost
 
 # What each instructor pays a month, in shillings.
