@@ -46,19 +46,21 @@ export function demoGym(now = Date.now()) {
         : roll < 0.35 ? midnight + Math.floor(r() * 6 + 1) * DAY
           : midnight + Math.floor(r() * 80 + 8) * DAY;
     const name = `${FIRST[i % FIRST.length]} ${pick(LAST)}`;
+    // About half also pay an instructor for coaching, a separate date.
+    const coaching = r() < 0.5 ? midnight + Math.floor(r() * 50 - 10) * DAY : null;
     clients.push({
       id, name, goal: pick(['Lose weight', 'Build strength', 'Get fit', 'Tone up', '']), injuries: '',
-      startDate: new Date(start).toISOString(), planId: null, inviteCode: null, paidUntil,
+      startDate: new Date(start).toISOString(), planId: null, inviteCode: null, paidUntil: coaching,
       overrides: {}, unlocked: [], trainingDays: [], phone: `07${String(20000000 + Math.floor(r() * 9999999))}`,
     });
     if (paidUntil != null) {
-      memberships.push({ id, clientId: id, planId: plan.id, since: start });
+      memberships.push({ id, clientId: id, planId: plan.id, since: start, paidUntil });
       // A payment for each month they've been paying, up to five back.
       for (let m = 0; m < 6; m++) {
         const at = paidUntil - (m + 1) * 30 * DAY - Math.floor(r() * 3) * DAY;
         if (at < start || at > now) continue;
         memberPayments.push({
-          id: newId('p-'), clientId: id, name, planId: plan.id, planName: plan.name, cents: plan.price * 100,
+          id: newId('p-'), kind: 'membership', clientId: id, name, planId: plan.id, planName: plan.name, cents: plan.price * 100,
           method: r() < 0.7 ? 'M-Pesa' : 'cash', reference: r() < 0.7 ? `SL${Math.floor(r() * 1e8)}` : '',
           at, from: at, until: at + 30 * DAY,
         });
@@ -84,7 +86,7 @@ export function demoGym(now = Date.now()) {
       const stay = (45 + Math.floor(r() * 60)) * 60000;
       const outAt = inAt + stay > now ? null : inAt + stay;
       if (outAt == null && visits.some((v) => v.holderId === c.id && v.outAt == null)) continue;
-      visits.push({ id: newId('v-'), holderType: 'member', holderId: c.id, name: c.name, inAt, outAt, via: r() < 0.85 ? 'card' : 'desk' });
+      visits.push({ id: newId('v-'), holderType: 'member', holderId: c.id, name: c.name, inAt, outAt, via: pick(['card', 'card', 'qr', 'qr', 'desk']) });
     }
     for (const s of staff.slice(0, 4)) {
       const inAt = day + 5.5 * 3600000;
@@ -113,7 +115,10 @@ export function demoGym(now = Date.now()) {
     id: newId('k-'), name, staffId, weekday, start, minutes, capacity, room,
   })));
 
-  return { clients, staff, cards, membershipPlans, memberships, memberPayments, visits, classes };
+  // The cheap start: cards and the printed code. The key is made up.
+  const officeSettings = [{ id: 'checkIn', methods: { card: true, printedQr: true, location: false, email: false, rotatingQr: false },
+    lat: -1.28638, lng: 36.81723, radius: 100, key: 'ZGVtby1rZXktZm9yLXRoZS1kZW1vLWd5bS1vbmx5ISE' }];
+  return { clients, staff, cards, membershipPlans, memberships, memberPayments, visits, classes, officeSettings };
 }
 
 export function demoStore() {
@@ -123,7 +128,7 @@ export function demoStore() {
   return {
     demo: true,
     onSession(cb) {
-      cb({ kind: 'on', gymName: 'Demo Fitness, Nairobi', activeUntil: Date.now() + 30 * DAY });
+      cb({ kind: 'on', gymName: 'Demo Fitness, Nairobi', activeUntil: Date.now() + 30 * DAY, gymId: 'demo-gym' });
     },
     watch(cb) { listener = cb; emit(); },
     async commit(ops) {

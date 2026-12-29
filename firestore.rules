@@ -112,9 +112,12 @@ service cloud.firestore {
       }
 
       // The office's own records. Members are the app's clients, above.
+      // `officeSettings/checkIn` holds the key that signs the gym's QR codes, so
+      // only the gym opens it. App check-ins go through `checkin/`, and the
+      // email codes it keeps under `checkInCodes` open to nobody.
       match /{office}/{id} {
         allow read, write: if office in ['staff', 'cards', 'visits', 'classes', 'membershipPlans',
-            'memberships', 'memberPayments']
+            'memberships', 'memberPayments', 'officeSettings']
           && runs(gymId) && officeOn(gymId);
       }
 

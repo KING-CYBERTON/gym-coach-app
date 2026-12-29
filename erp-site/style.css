@@ -89,3 +89,9 @@ dialog .actions { display: flex; gap: .6rem; justify-content: flex-end; margin-t
 .notice { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: .7rem 1.1rem; border-radius: 8px; max-width: 90vw; z-index: 10; }
 .notice[hidden] { display: none; }
 [hidden] { display: none !important; }
+.toggle { display: inline-flex; gap: .5rem; align-items: center; margin: 0; color: var(--ink); font-size: .95rem; }
+.list li .muted { font-size: .85rem; text-align: right; }
+.qr-screen { text-align: center; }
+.qr-screen h1 { font-size: 2rem; }
+.qr-screen canvas, #print-qr { display: block; margin: 1rem auto; max-width: 100%; background: #fff; }
+@media print { .top, .demo, nav, .actions, #print, dialog .muted { display: none !important; } }

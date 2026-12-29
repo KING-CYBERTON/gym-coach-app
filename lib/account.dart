@@ -216,6 +216,29 @@ class Account extends ChangeNotifier {
     return (answer.data as Map?)?['name'] as String?;
   }
 
+  /// Asks the gym's web office, FitOffice, for this client's check-in: which
+  /// ways their gym takes, an email code, or checking in or out. `checkin/` in
+  /// Firebase does the work.
+  Future<Map<String, Object?>> gymCheckIn(Map<String, Object?> data) async {
+    try {
+      final answer = await _functions
+          .httpsCallable('memberCheckIn')
+          .call<Object?>(data)
+          .timeout(const Duration(seconds: 20));
+      return Map<String, Object?>.from(answer.data as Map? ?? const {});
+    } on TimeoutException {
+      throw const AccountProblem(_offline);
+    } on FirebaseFunctionsException catch (e, s) {
+      throw AccountProblem(switch (e.code) {
+        'failed-precondition' => e.message ?? "That didn't work. Try again.",
+        'unavailable' || 'deadline-exceeded' => _offline,
+        // Until `checkin/` is in Firebase.
+        'not-found' => "Your gym doesn't take check-ins from the app yet.",
+        _ => _unexpected(e, s, 'Checking in'),
+      });
+    }
+  }
+
   void _set(AccountStatus s) {
     status = s;
     notifyListeners();

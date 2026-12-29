@@ -37,18 +37,32 @@ export function cardNumber(text) {
 }
 
 // Members
+//
+// A member can pay two people: the gym, for membership, and their instructor,
+// for coaching. The gym's paid-to date is on `memberships/{clientId}`. The
+// coaching one is the client's own `paidUntil`, which the app's Fee screen
+// keeps. Where the instructor owns the gym, they are still two payments.
 
-/** Active, expiring within a week, expired, or never paid. */
-export function membershipStatus(client, now) {
-  const until = client?.paidUntil;
+/** The member's gym membership: plan and paid-to date. */
+export function membershipOf(state, clientId) {
+  return state.memberships.find((m) => (m.clientId ?? m.id) === clientId) ?? null;
+}
+
+/** Active, expiring within a week, expired, or never paid. Takes a membership or a client. */
+export function membershipStatus(paid, now) {
+  const until = paid?.paidUntil;
   if (typeof until !== 'number') return 'none';
   if (until <= now) return 'expired';
   return until - now <= EXPIRING_DAYS * DAY ? 'expiring' : 'active';
 }
 
-/** The day the membership is paid to, shown to people: the day before `paidUntil`. */
-export function lastPaidDay(client) {
-  return typeof client?.paidUntil === 'number' ? client.paidUntil - DAY : null;
+/** The day it is paid to, shown to people: the day before `paidUntil`. */
+export function lastPaidDay(paid) {
+  return typeof paid?.paidUntil === 'number' ? paid.paidUntil - DAY : null;
+}
+
+export function memberStatus(state, clientId, now) {
+  return membershipStatus(membershipOf(state, clientId), now);
 }
 
 /** A client as the Gym Coach app saves one, so the instructor sees them there too. */
@@ -70,33 +84,47 @@ export function newMember({ name, phone = '', goal = '', startDate }, now) {
   };
 }
 
-/** Where a payment for `plan` moves the member's paid-to date. */
-export function renewedUntil(client, plan, now) {
-  const from = typeof client.paidUntil === 'number' && client.paidUntil > now
-    ? client.paidUntil
+/** Where a payment for `plan` moves a paid-to date. */
+export function renewedUntil(paid, plan, now) {
+  const from = typeof paid?.paidUntil === 'number' && paid.paidUntil > now
+    ? paid.paidUntil
     : midnight(now);
   return plan.unit === 'month' ? monthsAfter(from, plan.count) : from + plan.count * DAY;
 }
 
-/** A payment for a plan: the payment record, the new paid-to date and the member's plan. */
-export function recordPayment(state, { clientId, planId, amount, method, reference = '' }, now) {
+/**
+ * A payment to the gym for a membership plan, or to the instructor for
+ * coaching. Each moves its own paid-to date and nothing else.
+ */
+export function recordPayment(state, { kind = 'membership', clientId, planId, months, amount, method, reference = '' }, now) {
   const client = state.clients.find((c) => c.id === clientId);
-  const plan = state.membershipPlans.find((p) => p.id === planId);
   if (!client) throw new Error('Choose a member.');
+  const coaching = kind === 'coaching';
+  const plan = coaching
+    ? { id: null, name: 'Coaching', unit: 'month', count: Number(months) }
+    : state.membershipPlans.find((p) => p.id === planId);
   if (!plan) throw new Error('Choose a plan.');
+  if (!(plan.count >= 1)) throw new Error('Enter how many months it pays for.');
   const cents = Math.round(Number(amount ?? plan.price) * 100);
   if (!(cents > 0)) throw new Error('Enter the amount paid.');
   if (!METHODS.includes(method)) throw new Error('Choose how they paid.');
-  const until = renewedUntil(client, plan, now);
+  const before = coaching ? client : membershipOf(state, clientId);
+  const until = renewedUntil(before, plan, now);
   const id = newId('p-');
-  return [
-    { op: 'set', coll: 'memberPayments', id, data: {
-      id, clientId, name: client.name, planId, planName: plan.name, cents, method,
-      reference: reference.trim(), at: now, from: client.paidUntil > now ? client.paidUntil : midnight(now), until,
-    } },
-    { op: 'update', coll: 'clients', id: clientId, data: { paidUntil: until } },
-    { op: 'set', coll: 'memberships', id: clientId, data: { clientId, planId, since: now } },
-  ];
+  const from = before?.paidUntil > now ? before.paidUntil : midnight(now);
+  const ops = [{ op: 'set', coll: 'memberPayments', id, data: {
+    id, kind: coaching ? 'coaching' : 'membership', clientId, name: client.name, planId: plan.id, planName: plan.name,
+    cents, method, reference: reference.trim(), at: now, from, until,
+  } }];
+  if (coaching) {
+    // The same field the app's Fee screen moves.
+    ops.push({ op: 'update', coll: 'clients', id: clientId, data: { paidUntil: until } });
+  } else {
+    ops.push({ op: 'set', coll: 'memberships', id: clientId, data: {
+      id: clientId, clientId, planId, paidUntil: until, since: membershipOf(state, clientId)?.since ?? now,
+    } });
+  }
+  return ops;
 }
 
 export function planLabel(plan) {
@@ -197,7 +225,7 @@ export function tap(state, number, now) {
   }
   const open = openVisit(state, card.holderType, card.holderId, now);
   if (open) return { kind: 'out', uid, person, ops: checkOut(open, now), message: `${person.name} checked out.` };
-  const status = card.holderType === 'member' ? membershipStatus(person, now) : 'staff';
+  const status = card.holderType === 'member' ? memberStatus(state, person.id, now) : 'staff';
   const warning = { expired: 'Their membership has run out.', none: 'They have no paid membership.',
     expiring: 'Their membership runs out within a week.' }[status];
   return { kind: 'in', uid, person, status, warning,
@@ -244,9 +272,9 @@ export function revenueByMonth(payments, months, now) {
   return out;
 }
 
-export function memberCounts(clients, now) {
+export function memberCounts(state, now) {
   const counts = { active: 0, expiring: 0, expired: 0, none: 0 };
-  for (const c of clients) counts[membershipStatus(c, now)]++;
+  for (const c of state.clients) counts[memberStatus(state, c.id, now)]++;
   return counts;
 }
 

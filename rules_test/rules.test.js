@@ -292,7 +292,7 @@ test('only the instructor who asked for a PIN prompt can watch it', async () => 
 // The web office (erp-site/) is a paid add-on, switched on in `erp/{gymId}`.
 const office = (activeUntil) => env.withSecurityRulesDisabled((c) =>
   setDoc(doc(c.firestore(), 'erp/coach'), { activeUntil: new Date(activeUntil) }));
-const OFFICE = ['staff', 'cards', 'visits', 'classes', 'membershipPlans', 'memberships', 'memberPayments'];
+const OFFICE = ['staff', 'cards', 'visits', 'classes', 'membershipPlans', 'memberships', 'memberPayments', 'officeSettings'];
 
 test('the office\u2019s records stay closed until the add-on is paid for', async () => {
   const coach = as('coach');
@@ -321,6 +321,10 @@ test('nobody switches the office on for themselves, and only the gym sees it', a
   await no(getDocs(collection(as('amy'), 'gyms/coach/visits')));
   await no(getDoc(doc(as('amy'), 'gyms/coach/cards/04A1B2C3')));
   await no(setDoc(doc(as('amy'), 'gyms/coach/visits/v2'), { holderId: 'c-amy' }));
+  // The key that signs the gym's QR codes, and the email codes.
+  await no(getDoc(doc(as('amy'), 'gyms/coach/officeSettings/checkIn')));
+  await no(getDoc(doc(as('amy'), 'checkInCodes/amy')));
+  await no(setDoc(doc(as('amy'), 'mail/x'), { to: 'a@b.c' }));
 });
 
 test('a late monthly fee closes the office too', async () => {

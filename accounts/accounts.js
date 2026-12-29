@@ -14,7 +14,8 @@ import { FieldValue } from 'firebase-admin/firestore';
 
 const RECORDS = ['clients', 'workouts', 'foodPlans', 'plans', 'exercises',
   // The web office's records (erp-site/).
-  'staff', 'cards', 'visits', 'classes', 'membershipPlans', 'memberships', 'memberPayments'];
+  'staff', 'cards', 'visits', 'classes', 'membershipPlans', 'memberships', 'memberPayments',
+  'officeSettings'];
 
 export class Accounts {
   constructor(db, auth, bucket) {
@@ -31,6 +32,7 @@ export class Accounts {
       await this.#deleteGym(gym);
     } else {
       if (profile?.clientId) await this.#deleteClient(profile);
+      await this.db.doc(`checkInCodes/${uid}`).delete();
       await this.db.recursiveDelete(me);
     }
     await this.auth.deleteUser(uid).catch((e) => {

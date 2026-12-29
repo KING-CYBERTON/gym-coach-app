@@ -184,3 +184,16 @@ jobs:
           node-version: 24
       - run: node --test
         working-directory: erp-site
+
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: checkin
+      - run: npm test
+        working-directory: checkin

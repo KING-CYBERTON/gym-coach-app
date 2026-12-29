@@ -1,5 +1,5 @@
-// The product's name, in one place. A placeholder until the name is chosen.
-export const BRAND = 'GymDesk';
+// The product's name, in one place.
+export const BRAND = 'FitOffice';
 export const TAGLINE = 'Front desk and office for gyms that use Gym Coach';
 
 // Not secret. `firestore.rules` protects the data. The same project as the

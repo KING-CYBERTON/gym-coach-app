@@ -185,12 +185,13 @@ Google Play lets the app link to those two pages only while they don't lead to
 a payment, so they must not link to the billing page or to the landing page, which links to
 it.
 
-## The web office for gyms (GymDesk, name to be chosen)
+## FitOffice, the web office for gyms
 
-`erp-site/` is a website for a gym's front desk and office, sold as its own
-product and paid for separately from the Gym Coach monthly fee. Its name is a
-placeholder, set in one place: `BRAND` in `erp-site/config.js` (and the
-`<title>` in `erp-site/index.html`).
+`erp-site/` is FitOffice, a website for a gym's front desk and office, sold
+as its own product and paid for separately from the Gym Coach monthly fee. Its
+name is set in one place: `BRAND` in `erp-site/config.js` (and the `<title>` in
+`erp-site/index.html`). Members and instructors keep using the one Android
+app, Gym Coach.
 
 It uses the same Firebase project and the same records as the app. Members are
 the app's clients: a member added on the website shows in the instructor's
@@ -204,7 +205,12 @@ app, and a payment recorded on either side moves the same paid-to date.
   teach two classes at once.
 - **Cards:** give a card to a member or staff member, and block a lost one.
 - **Plans and payments:** membership plans, and payments by cash, M-Pesa, card
-  or bank, recorded by hand. Nothing is charged from here.
+  or bank, recorded by hand. Nothing is charged from here. A member can pay the
+  gym for membership and their instructor for coaching, even when the
+  instructor owns the gym: membership dates are on `memberships/{clientId}`,
+  and coaching is the client's own `paidUntil`, the date the app's Fee screen
+  shows.
+- **Check-in:** which ways members can check in from the app. See below.
 - **Reports:** visits by day and hour, average stay, money by month, and who
   runs out this week. Members, payments and visits download as CSV.
 
@@ -224,6 +230,25 @@ reader works with no driver. Keep one reader model, because readers differ in
 how they write the number. A card's number is easy to copy, so a card only
 checks people in and out; it never logs anyone in to the office.
 
+**Checking in from the app:** each gym turns on the ways it accepts, under
+Check-in. Each works on its own. The app asks `checkin/` in Firebase, which
+checks the code and the gym's settings and saves the visit. It never saves the
+phone's location.
+
+| Way | Costs | Weak spot |
+| --- | --- | --- |
+| Printed QR code (on by default) | Nothing | A photo of it works anywhere. Make new codes to stop old prints. |
+| Changing QR code on a desk screen | A screen at the desk | None worth naming: a photo stops working within 90 seconds. |
+| Phone near the gym | Nothing | A phone can fake its location. |
+| Code by email | Nothing | Proves the inbox, not that they are at the gym. |
+| Card tap at the desk | A reader and cards | A card's number can be copied. |
+
+Each QR code is signed with the gym's own key in `officeSettings/checkIn`, so
+nobody can make one from the gym's id. Members whose membership isn't paid up
+are sent to the desk. Email codes need the Firebase "Trigger Email from
+Firestore" extension, with an email account to send from: `checkin/` adds
+the message to `mail`, and the extension sends it.
+
 **Putting it online:** a second Hosting site in the same project, so it gets
 its own address:
 
@@ -232,8 +257,9 @@ npx firebase hosting:sites:create gym-coach-office --project gym-coach-dd1c5
 npx firebase deploy --config firebase.erp.json --only hosting --project gym-coach-dd1c5
 ```
 
-Publish `firestore.rules` at the same time, and deploy `accounts/` again so a
-deleted account takes the office's records with it.
+Publish `firestore.rules` at the same time, deploy `checkin/` (`npm ci`, then
+`npm run deploy` in it), and deploy `accounts/` again so a deleted account
+takes the office's records with it.
 
 ## Google Play
 
@@ -255,6 +281,7 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
 | `alerts/` | The message to a client when their plan changes |
 | `accounts/` | Deleting a login and its data |
+| `checkin/` | Members checking in from the app, for gyms that use FitOffice |
 | `billing-site/` | The website: the landing page, paying the monthly fee, the privacy policy, and deleting an account |
 | `erp-site/` | The web office for gyms: front desk, members, staff, classes, cards, payments, reports |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |

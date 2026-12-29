@@ -1,9 +1,11 @@
 // The site's pages. All rules are in logic.js; this file only shows them.
 import { BRAND, DEMO, TAGLINE } from './config.js';
+import { DEFAULT_SETTINGS, METHODS as CHECKIN_METHODS, SLOT_MS, newKey, qrText, settingsProblems, slotAt } from './checkin.js';
+import qrcode from './vendor/qrcode.js';
 import {
   DAY, METHODS, ROLES, WEEKDAYS, activeCard, averageStay, blockCard, busiestHours, checkIn, checkOut,
-  checkOutEveryone, clash, classesOn, enrolCard, holderName, inTheGym, lastPaidDay, membershipStatus,
-  memberCounts, newId, newMember, openVisit, planLabel, recordPayment, revenueByMonth, tap, toCsv, visitsByDay,
+  checkOutEveryone, clash, classesOn, enrolCard, holderName, inTheGym, lastPaidDay, memberStatus, membershipOf,
+  membershipStatus, memberCounts, newId, newMember, openVisit, planLabel, recordPayment, revenueByMonth, tap, toCsv, visitsByDay,
 } from './logic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +13,13 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const kes = (cents) => `KES ${(cents / 100).toLocaleString('en-KE', { maximumFractionDigits: 2 })}`;
 const date = (ms) => (ms == null ? '' : new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
 const time = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const METHOD_NOTES = {
+  card: 'Needs a card reader at the desk.',
+  printedQr: 'Free. A photo of it works too, so turn on another way if that happens.',
+  location: 'Free, needs the gym\u2019s place. A phone can fake its location.',
+  email: 'Free. Proves the email, not that they are at the gym.',
+  rotatingQr: 'Needs a screen at the desk. A photo stops working within 90 seconds.',
+};
 const STATUS = { active: 'Active', expiring: 'Runs out this week', expired: 'Expired', none: 'Not paid' };
 const badge = (kind, text) => `<span class="badge b-${esc(kind)}">${esc(text)}</span>`;
 
@@ -19,6 +28,8 @@ $('brand').textContent = BRAND;
 
 let store;
 let state = null;
+let gymId = null;
+let qrTimer = null;
 let lastTap = null;
 let search = '';
 let memberFilter = 'all';
@@ -67,7 +78,7 @@ const PAGES = {
             <input id="find" value="${esc(search)}" placeholder="Name" autocomplete="off" class="wide">
             <ul class="list">${people.map((p) => {
               const open = openVisit(state, p.holderType, p.id, now);
-              const status = p.holderType === 'member' ? membershipStatus(p, now) : 'staff';
+              const status = p.holderType === 'member' ? memberStatus(state, p.id, now) : 'staff';
               return `<li><span>${esc(p.name)} ${badge(status, p.holderType === 'member' ? STATUS[status] : p.role)}</span>
                 ${open ? `<button class="small quiet" data-action="out" data-id="${esc(open.id)}">Check out</button>`
                   : `<button class="small" data-action="in" data-type="${p.holderType}" data-id="${esc(p.id)}">Check in</button>`}</li>`;
@@ -95,13 +106,13 @@ const PAGES = {
     const planOf = new Map(state.memberships.map((m) => [m.clientId ?? m.id, state.membershipPlans.find((p) => p.id === m.planId)?.name]));
     const q = search.trim().toLowerCase();
     const rows = state.clients
-      .filter((c) => memberFilter === 'all' || membershipStatus(c, now) === memberFilter)
+      .filter((c) => memberFilter === 'all' || memberStatus(state, c.id, now) === memberFilter)
       .filter((c) => !q || c.name.toLowerCase().includes(q) || (c.phone ?? '').includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const counts = memberCounts(state.clients, now);
+    const counts = memberCounts(state, now);
     return `
       <h1>Members</h1>
-      <p class="muted">These are the clients in the Gym Coach app. A member added here shows in the app, and a payment recorded here moves the paid-to date the app shows.</p>
+      <p class="muted">These are the clients in the Gym Coach app, and a member added here shows in the app. Members can pay the gym for membership and their instructor for coaching. The two are kept apart, and the coaching date is the one the app's Fee screen shows.</p>
       <div class="bar">
         <input id="find" value="${esc(search)}" placeholder="Search name or phone" autocomplete="off">
         <select id="member-filter">
@@ -111,18 +122,19 @@ const PAGES = {
         <button class="quiet" data-action="export-members">Download CSV</button>
       </div>
       <table>
-        <thead><tr><th>Name</th><th class="hide-small">Phone</th><th>Membership</th><th>Paid to</th><th class="hide-small">Plan</th><th class="hide-small">Card</th><th class="hide-small">Last visit</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th class="hide-small">Phone</th><th>Membership</th><th>Paid to</th><th class="hide-small">Plan</th><th class="hide-small">Coaching paid to</th><th class="hide-small">Card</th><th class="hide-small">Last visit</th><th></th></tr></thead>
         <tbody>${rows.map((c) => {
-          const status = membershipStatus(c, now);
+          const status = memberStatus(state, c.id, now);
           const card = activeCard(state, 'member', c.id);
           return `<tr><td>${esc(c.name)}</td><td class="hide-small">${esc(c.phone)}</td><td>${badge(status, STATUS[status])}</td>
-            <td>${esc(date(lastPaidDay(c)))}</td><td class="hide-small">${esc(planOf.get(c.id) ?? '')}</td>
+            <td>${esc(date(lastPaidDay(membershipOf(state, c.id))))}</td><td class="hide-small">${esc(planOf.get(c.id) ?? '')}</td>
+            <td class="hide-small">${esc(date(lastPaidDay(c)))}</td>
             <td class="hide-small">${card ? esc(card.id) : '<span class="muted">None</span>'}</td>
             <td class="hide-small">${esc(date(lastVisit.get(c.id)))}</td>
             <td><button class="small" data-action="pay" data-id="${esc(c.id)}">Record payment</button>
               <button class="small quiet" data-action="card-for" data-type="member" data-id="${esc(c.id)}">${card ? 'New card' : 'Give card'}</button>
               <button class="small quiet" data-action="member-edit" data-id="${esc(c.id)}">Edit</button></td></tr>`;
-        }).join('') || '<tr><td colspan="8" class="empty">No members match.</td></tr>'}</tbody>
+        }).join('') || '<tr><td colspan="9" class="empty">No members match.</td></tr>'}</tbody>
       </table>`;
   },
 
@@ -197,16 +209,51 @@ const PAGES = {
       <h2>Payments</h2>
       <div class="bar"><button data-action="pay">Record payment</button><button class="quiet" data-action="export-payments">Download CSV</button></div>
       <table>
-        <thead><tr><th>Date</th><th>Member</th><th>Plan</th><th class="hide-small">How</th><th class="hide-small">Reference</th><th class="hide-small">Paid to</th><th class="num">Amount</th></tr></thead>
-        <tbody>${payments.map((p) => `<tr><td>${esc(date(p.at))}</td><td>${esc(p.name)}</td><td>${esc(p.planName)}</td>
+        <thead><tr><th>Date</th><th>Member</th><th>For</th><th class="hide-small">How</th><th class="hide-small">Reference</th><th class="hide-small">Paid to</th><th class="num">Amount</th></tr></thead>
+        <tbody>${payments.map((p) => `<tr><td>${esc(date(p.at))}</td><td>${esc(p.name)}</td><td>${esc(p.kind === 'coaching' ? 'Coaching' : p.planName)}</td>
           <td class="hide-small">${esc(p.method)}</td><td class="hide-small">${esc(p.reference)}</td><td class="hide-small">${esc(date(p.until - DAY))}</td>
           <td class="num">${esc(kes(p.cents))}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No payments yet.</td></tr>'}</tbody>
       </table>`;
   },
 
+  checkin() {
+    const set = settings();
+    const problems = settingsProblems(set);
+    const place = typeof set.lat === 'number' ? `${set.lat.toFixed(5)}, ${set.lng.toFixed(5)}` : 'Not set';
+    return `
+      <h1>Check-in</h1>
+      <p class="muted">Choose how members can check in. Each way works on its own. Start with the printed code, and turn on more as the gym grows.</p>
+      ${problems.length ? `<div class="result r-blocked">${problems.map(esc).join('<br>')}</div>` : ''}
+      <div class="row gap">
+        <div class="grow panel">
+          <h2 class="flush">Ways to check in</h2>
+          <ul class="list">${Object.entries(CHECKIN_METHODS).map(([k, label]) => `<li><label class="toggle"><input type="checkbox" data-action="method" data-id="${k}" ${set.methods[k] ? 'checked' : ''}> ${esc(label)}</label>
+            <span class="muted">${esc(METHOD_NOTES[k])}</span></li>`).join('')}</ul>
+        </div>
+        <div class="grow panel">
+          <h2 class="flush">Where the gym is</h2>
+          <p class="muted">Needed only for checking in by the phone being near the gym.</p>
+          <p>${esc(place)} · within ${esc(set.radius)} m</p>
+          <button class="quiet small" data-action="place">Change</button>
+          <h2>QR codes</h2>
+          ${set.key ? `<p class="muted">Members scan these in the Gym Coach app.</p>
+            <div class="bar">${set.methods.printedQr ? '<button class="small" data-action="print-qr">Show the printed code</button>' : ''}
+            ${set.methods.rotatingQr ? '<a class="button small" href="#qr">Open the desk screen</a>' : ''}
+            <button class="small quiet" data-action="new-key">Make new codes</button></div>`
+            : '<button class="small" data-action="new-key">Make the gym\u2019s codes</button>'}
+        </div>
+      </div>`;
+  },
+
+  qr() {
+    return `<div class="qr-screen"><h1>Scan to check in</h1><p class="muted">Open Gym Coach, tap Check in, and scan this code.</p>
+      <canvas id="qr" width="360" height="360" aria-label="Check-in code"></canvas>
+      <p id="qr-note" class="muted"></p><p><a href="#checkin">Back</a></p></div>`;
+  },
+
   reports() {
     const now = Date.now();
-    const counts = memberCounts(state.clients, now);
+    const counts = memberCounts(state, now);
     const days = visitsByDay(state.visits, 14, now);
     const hours = busiestHours(state.visits.filter((v) => v.inAt > now - 30 * DAY)).slice(5, 23);
     const money = revenueByMonth(state.memberPayments, 6, now);
@@ -215,7 +262,8 @@ const PAGES = {
       const max = Math.max(1, ...rows.map(value));
       return `<div class="chart">${rows.map((r) => `<div data-h="${(value(r) / max) * 100}" data-tip="${esc(tip(r))}"></div>`).join('')}</div>`;
     };
-    const expiring = state.clients.filter((c) => membershipStatus(c, now) === 'expiring').sort((a, b) => a.paidUntil - b.paidUntil);
+    const until = (c) => membershipOf(state, c.id)?.paidUntil ?? 0;
+    const expiring = state.clients.filter((c) => memberStatus(state, c.id, now) === 'expiring').sort((a, b) => until(a) - until(b));
     const short = (ms, o) => new Date(ms).toLocaleDateString('en-GB', o);
     return `
       <h1>Reports</h1>
@@ -240,7 +288,7 @@ const PAGES = {
           ${chart(money, (m) => m.cents, (m) => `${short(m.month, { month: 'long' })}: ${kes(m.cents)}`)}
           <div class="axis">${money.map((m) => `<span>${esc(short(m.month, { month: 'short' }))}</span>`).join('')}</div></div>
         <div class="grow panel"><h2 class="flush">Running out this week</h2>
-          <ul class="list">${expiring.map((c) => `<li><span>${esc(c.name)} <span class="muted">${esc(c.phone)}</span></span><span>${esc(date(lastPaidDay(c)))}</span></li>`).join('') || '<li class="empty">Nobody.</li>'}</ul></div>
+          <ul class="list">${expiring.map((c) => `<li><span>${esc(c.name)} <span class="muted">${esc(c.phone)}</span></span><span>${esc(date(lastPaidDay(membershipOf(state, c.id))))}</span></li>`).join('') || '<li class="empty">Nobody.</li>'}</ul></div>
       </div>
       <div class="bar gap"><button class="quiet" data-action="export-visits">Download visits as CSV</button></div>`;
   },
@@ -290,29 +338,40 @@ function memberForm(c) {
 }
 
 function paymentForm(clientId) {
-  if (!state.membershipPlans.length) return notice('Add a membership plan first, under Plans and payments.');
   const members = [...state.clients].sort((a, b) => a.name.localeCompare(b.name));
-  const current = state.memberships.find((m) => (m.clientId ?? m.id) === clientId)?.planId ?? state.membershipPlans[0].id;
+  const current = membershipOf(state, clientId)?.planId ?? state.membershipPlans[0]?.id;
   const plan = state.membershipPlans.find((p) => p.id === current) ?? state.membershipPlans[0];
   dialog(`<h2>Record payment</h2>
     ${choice('clientId', 'Member', members.map((c) => [c.id, c.name]), clientId)}
-    ${choice('planId', 'Plan', state.membershipPlans.map((p) => [p.id, `${p.name} (${planLabel(p)}, ${kes(p.price * 100)})`]), plan.id)}
-    ${field('amount', 'Amount paid (KES)', plan.price, 'inputmode="decimal" required')}
+    ${choice('kind', 'Paid for', [['membership', 'Gym membership'], ['coaching', 'Coaching, to the instructor']], state.membershipPlans.length ? 'membership' : 'coaching')}
+    <div id="for-membership">${state.membershipPlans.length
+      ? choice('planId', 'Plan', state.membershipPlans.map((p) => [p.id, `${p.name} (${planLabel(p)}, ${kes(p.price * 100)})`]), plan?.id)
+      : '<p class="muted">Add a membership plan under Plans and payments first.</p>'}</div>
+    <div id="for-coaching">${field('months', 'Months of coaching', 1, 'type="number" min="1" max="24"')}</div>
+    ${field('amount', 'Amount paid (KES)', plan?.price ?? '', 'inputmode="decimal" required')}
     ${choice('method', 'How they paid', METHODS.map((m) => [m, m]), 'M-Pesa')}
     ${field('reference', 'M-Pesa code or receipt number', '', 'autocomplete="off"')}
     <p class="muted" id="pay-preview"></p>`, (f) => save(recordPayment(state, f, Date.now())));
   const f = $('dialog-form').elements;
+  const value = (n) => f.namedItem(n)?.value;
   const preview = () => {
-    const c = state.clients.find((x) => x.id === f.namedItem('clientId').value);
-    const p = state.membershipPlans.find((x) => x.id === f.namedItem('planId').value);
-    if (!c || !p) return;
-    const ops = recordPayment(state, { clientId: c.id, planId: p.id, amount: p.price, method: 'cash' }, Date.now());
-    $('pay-preview').textContent = `Paid to ${date(ops[0].data.until - DAY)} after this.`;
+    const coaching = value('kind') === 'coaching';
+    $('for-membership').hidden = coaching;
+    $('for-coaching').hidden = !coaching;
+    try {
+      const ops = recordPayment(state, { kind: value('kind'), clientId: value('clientId'), planId: value('planId'),
+        months: value('months'), amount: 1, method: 'cash' }, Date.now());
+      $('pay-preview').textContent = `${coaching ? 'Coaching' : 'Membership'} paid to ${date(ops[0].data.until - DAY)} after this.`;
+    } catch { $('pay-preview').textContent = ''; }
   };
-  f.namedItem('planId').onchange = () => {
-    f.namedItem('amount').value = state.membershipPlans.find((x) => x.id === f.namedItem('planId').value)?.price ?? '';
-    preview();
-  };
+  if (f.namedItem('planId')) {
+    f.namedItem('planId').onchange = () => {
+      f.namedItem('amount').value = state.membershipPlans.find((x) => x.id === value('planId'))?.price ?? '';
+      preview();
+    };
+  }
+  f.namedItem('kind').onchange = preview;
+  f.namedItem('months').oninput = preview;
   f.namedItem('clientId').onchange = preview;
   preview();
 }
@@ -390,6 +449,86 @@ function cardForm(holderType, holderId) {
   n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); n.blur(); } });
 }
 
+function settings() {
+  return { ...DEFAULT_SETTINGS, ...(state.officeSettings.find((x) => x.id === 'checkIn') ?? {}) };
+}
+
+function saveSettings(change) {
+  const next = { ...settings(), ...change, id: 'checkIn' };
+  return save([{ op: 'set', coll: 'officeSettings', id: 'checkIn', data: next }]);
+}
+
+function placeForm() {
+  const s = settings();
+  dialog(`<h2>Where the gym is</h2>
+    ${field('lat', 'Latitude', s.lat ?? '', 'inputmode="decimal" placeholder="-1.29207"')}
+    ${field('lng', 'Longitude', s.lng ?? '', 'inputmode="decimal" placeholder="36.82195"')}
+    <p><button type="button" class="small quiet" id="here">Use this computer\u2019s location</button></p>
+    ${field('radius', 'Counts as at the gym within (metres)', s.radius, 'type="number" min="20" max="2000" required')}
+    <p class="muted">Copy the numbers from Google Maps: press and hold on the gym, and they show at the top.</p>`, (f) => {
+    const lat = Number(f.lat); const lng = Number(f.lng); const radius = Number(f.radius);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180) || f.lat === '' || f.lng === '') throw new Error('Enter the latitude and longitude.');
+    if (!(radius >= 20 && radius <= 2000)) throw new Error('Enter a distance between 20 and 2,000 metres.');
+    return saveSettings({ lat, lng, radius });
+  });
+  $('here').onclick = () => {
+    if (!navigator.geolocation) return ($('form-error').textContent = 'This browser can\u2019t give its location.');
+    navigator.geolocation.getCurrentPosition((p) => {
+      const f = $('dialog-form').elements;
+      f.namedItem('lat').value = p.coords.latitude.toFixed(6);
+      f.namedItem('lng').value = p.coords.longitude.toFixed(6);
+    }, () => { $('form-error').textContent = 'The location wasn\u2019t shared. Type the numbers instead.'; });
+  };
+}
+
+function drawQr(canvas, text) {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  const size = canvas.width;
+  const cell = Math.floor(size / (n + 8));
+  const offset = Math.floor((size - cell * n) / 2);
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(offset + c * cell, offset + r * cell, cell, cell);
+}
+
+async function printedQr() {
+  const text = await qrText(settings().key, gymId, 'P');
+  dialog(`<h2>Your printed check-in code</h2><p class="muted">Print it and put it up at the entrance. Members scan it in the Gym Coach app.</p>
+    <canvas id="print-qr" width="320" height="320" aria-label="Printed check-in code"></canvas>
+    <p><button type="button" class="small quiet" id="print">Print</button></p>`, () => true, 'Done');
+  drawQr($('print-qr'), text);
+  $('print').onclick = () => { try { print(); } catch { /* the demo's frame refuses */ } };
+}
+
+// The desk screen: a new code every 30 seconds.
+function startQrScreen() {
+  clearInterval(qrTimer);
+  let shown = null;
+  const tick = async () => {
+    const canvas = $('qr');
+    if (!canvas || page() !== 'qr') return clearInterval(qrTimer);
+    const s = settings();
+    if (!s.methods.rotatingQr || !s.key) {
+      $('qr-note').textContent = 'Turn on the changing QR code, and make the gym\u2019s codes, under Check-in.';
+      return;
+    }
+    const slot = slotAt(Date.now());
+    if (slot !== shown) {
+      shown = slot;
+      drawQr(canvas, await qrText(s.key, gymId, slot));
+    }
+    $('qr-note').textContent = `New code in ${Math.ceil(((slot + 1) * SLOT_MS - Date.now()) / 1000)} seconds.`;
+  };
+  tick();
+  qrTimer = setInterval(tick, 1000);
+}
+
 function download(name, rows) {
   const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
@@ -414,11 +553,17 @@ const ACTIONS = {
   'plan-new': () => planForm(),
   'plan-edit': (b) => planForm(state.membershipPlans.find((p) => p.id === b.dataset.id)),
   'card-new': () => cardForm(),
+  method: (b) => saveSettings({ methods: { ...settings().methods, [b.dataset.id]: b.checked } }),
+  'new-key': () => dialog(`<h2>${settings().key ? 'Make new codes?' : 'Make the gym\u2019s codes'}</h2>
+    <p>${settings().key ? 'Printed codes stop working, so print the new one straight away.' : 'This makes the key that signs your QR codes.'}</p>`,
+    () => saveSettings({ key: newKey() }), settings().key ? 'Make new codes' : 'Make codes'),
+  place: () => placeForm(),
+  'print-qr': () => printedQr(),
   'card-for': (b) => cardForm(b.dataset.type, b.dataset.id),
   'card-lost': (b) => dialog(`<h2>Block this card?</h2><p>Card <code>${esc(b.dataset.id)}</code> belongs to ${esc(holderName(state, state.cards.find((c) => c.id === b.dataset.id)) ?? 'nobody now')}. Once blocked, it won\u2019t check anyone in and can\u2019t be given out again.</p>`,
     () => save(blockCard(b.dataset.id, Date.now())), 'Block card', true),
-  'export-members': () => download('members.csv', [['Name', 'Phone', 'Membership', 'Paid to'],
-    ...state.clients.map((c) => [c.name, c.phone, STATUS[membershipStatus(c, Date.now())], date(lastPaidDay(c))])]),
+  'export-members': () => download('members.csv', [['Name', 'Phone', 'Membership', 'Paid to', 'Coaching paid to'],
+    ...state.clients.map((c) => [c.name, c.phone, STATUS[memberStatus(state, c.id, Date.now())], date(lastPaidDay(membershipOf(state, c.id))), date(lastPaidDay(c))])]),
   'export-payments': () => download('payments.csv', [['Date', 'Member', 'Plan', 'How', 'Reference', 'Amount (KES)', 'Paid to'],
     ...state.memberPayments.sort((a, b) => a.at - b.at).map((p) => [date(p.at), p.name, p.planName, p.method, p.reference, p.cents / 100, date(p.until - DAY)])]),
   'export-visits': () => download('visits.csv', [['Name', 'Member or staff', 'In', 'Out', 'How'],
@@ -450,6 +595,7 @@ function render() {
   // Set here, because the site's security policy refuses style attributes.
   for (const bar of $('main').querySelectorAll('[data-h]')) bar.style.height = `${bar.dataset.h}%`;
   wire(name);
+  if (name === 'qr') startQrScreen();
   if (focused && $(focused) && $('dialog').open === false) {
     $(focused).focus();
     if (caret != null && $(focused).setSelectionRange) $(focused).setSelectionRange(caret, caret);
@@ -529,6 +675,7 @@ async function start() {
   store.onSession((s) => {
     state = null;
     $('gym-name').textContent = s.gymName ?? '';
+    gymId = s.gymId ?? null;
     if (s.kind === 'signedOut') return signedOutPage();
     if (s.kind === 'notOwner') return messagePage('This login can\u2019t open the office', `${esc(BRAND)} opens with the gym owner\u2019s Gym Coach login, not a client\u2019s.`);
     if (s.kind === 'locked') return messagePage('Your Gym Coach fee is overdue', `${esc(BRAND)} opens again once the Gym Coach monthly fee is paid.`);

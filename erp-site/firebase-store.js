@@ -12,7 +12,7 @@ import {
 import { EMULATOR, FIREBASE } from './config.js';
 import { DAY } from './logic.js';
 
-const COLLECTIONS = ['clients', 'staff', 'cards', 'membershipPlans', 'memberships', 'memberPayments', 'visits', 'classes'];
+const COLLECTIONS = ['clients', 'staff', 'cards', 'membershipPlans', 'memberships', 'memberPayments', 'visits', 'classes', 'officeSettings'];
 const millis = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : t ?? null);
 
 export function firebaseStore() {
@@ -51,7 +51,7 @@ export function firebaseStore() {
           const activeUntil = millis(erp.data()?.activeUntil);
           if (activeUntil == null || activeUntil < Date.now()) return cb({ kind: 'off', gymName, activeUntil });
           gymId = user.uid;
-          cb({ kind: 'on', gymName, activeUntil });
+          cb({ kind: 'on', gymName, activeUntil, gymId });
         } catch (e) {
           cb({ kind: 'problem', message: e.message });
         }
