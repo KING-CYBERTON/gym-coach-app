@@ -186,6 +186,7 @@ void main() {
 
   test('online copies come back on a new phone, once', () async {
     await motivations.addText('Why I started');
+    now = now.add(const Duration(days: 60));
     final video = await motivations.addRecording(
       MotivationKind.video,
       '/tmp/v.mp4',
@@ -237,6 +238,9 @@ void main() {
       addTearDown(tester.platformDispatcher.clearAllTestValues);
       store = Store(MemoryRepository(sampleData(DateTime.now())));
       addTearDown(store.dispose);
+      // Made here, so its futures run on the test's clock.
+      motivations = Motivations(files, backup: backup, now: () => now);
+      await motivations.load();
       await tester.pump();
       await tester.pumpWidget(
         StoreScope(
