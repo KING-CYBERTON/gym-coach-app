@@ -49,6 +49,15 @@ service cloud.firestore {
           || resource.data.assistantPaidUntil > request.time);
     }
 
+    // FitOffice, the web office for gyms (erp-site/), is an add-on like the
+    // assistant: its records open while `officePaidUntil` is in the future.
+    // Only the payment side writes that.
+    function officeOn(gymId) {
+      let path = /databases/$(database)/documents/modules/$(gymId);
+      let until = exists(path) ? get(path).data.get('officePaidUntil', null) : null;
+      return until is timestamp && until > request.time;
+    }
+
     // The billing website watches a PIN prompt it asked for.
     match /prompts/{id} {
       allow get: if signedIn() && resource.data.gymId == request.auth.uid;
@@ -109,6 +118,16 @@ service cloud.firestore {
       match /{name}/{id} {
         allow read, write: if name in ['exercises', 'plans', 'clients', 'workouts', 'foodPlans']
           && runs(gymId);
+      }
+
+      // The office's own records. Members are the app's clients, above.
+      // `officeSettings/checkIn` holds the key that signs the gym's QR codes, so
+      // only the gym opens it. App check-ins go through `checkin/`, and the
+      // email codes it keeps under `checkInCodes` open to nobody.
+      match /{office}/{id} {
+        allow read, write: if office in ['staff', 'cards', 'visits', 'classes', 'membershipPlans',
+            'memberships', 'memberPayments', 'officeSettings']
+          && runs(gymId) && officeOn(gymId);
       }
 
       match /exercises/{id} {
