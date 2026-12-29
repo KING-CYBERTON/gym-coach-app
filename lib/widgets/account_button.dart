@@ -4,6 +4,7 @@ import '../account.dart';
 import '../app.dart';
 import '../reminders.dart';
 import '../privacy.dart';
+import '../screens/assistant_screen.dart';
 import '../screens/delete_account_screen.dart';
 import '../screens/fee_screen.dart';
 import '../screens/reminders_screen.dart';
@@ -34,6 +35,15 @@ class AccountButton extends StatelessWidget {
             MaterialPageRoute<void>(builder: (_) => const BillingScreen()),
           ),
           child: const Text('Billing'),
+        ),
+      // An add-on shows only once the gym has paid for it.
+      if ((account.profile?.isInstructor ?? false) && account.assistantPaid)
+        PopupMenuItem(
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => const AssistantScreen()),
+          ),
+          child: const Text('Claude assistant'),
         ),
       if (RemindersScope.maybeOf(context) case final reminders?)
         PopupMenuItem(

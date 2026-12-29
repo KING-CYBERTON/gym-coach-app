@@ -288,3 +288,28 @@ test('only the instructor who asked for a PIN prompt can watch it', async () => 
   await no(getDoc(doc(as('amy'), 'prompts/x')));
   await no(updateDoc(doc(as('coach'), 'prompts/x'), { status: 'paid' }));
 });
+
+test('only the instructor sees the add-ons, and switches one on only once paid', async () => {
+  const day = 86400000;
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'modules/coach'), {
+    assistantOn: false, assistantPaidUntil: new Date(Date.now() + day), assistantCreditCents: 0,
+  }));
+  const coach = as('coach');
+  await yes(getDoc(doc(coach, 'modules/coach')));
+  await no(getDoc(doc(as('rival'), 'modules/coach')));
+  await no(getDoc(doc(as('amy'), 'modules/coach')));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: true }));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: false }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantOn: 'yes' }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantPaidUntil: new Date(9e12) }));
+  await no(updateDoc(doc(as('rival'), 'modules/coach'), { assistantOn: true }));
+  await no(setDoc(doc(as('rival'), 'modules/rival'), { assistantOn: true, assistantPaidUntil: new Date(9e12) }));
+  await no(deleteDoc(doc(coach, 'modules/coach')));
+
+  // Not paid for, or no longer: it can't be switched on, only off.
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'modules/coach'), {
+    assistantOn: true, assistantPaidUntil: new Date(Date.now() - day),
+  }));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: false }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantOn: true }));
+});
