@@ -200,8 +200,9 @@ An add-on is something a gym pays for on top of the monthly fee. The first is
 the Claude assistant: instructors using their gym from Claude. It stays hidden
 until it is paid for, and off until the instructor switches it on.
 
-- **For sale or not:** `ASSISTANT_KES` in `functions/setup.sh` is its monthly
-  price. While it is 0, the billing website doesn't offer it, a prompt for it
+- **For sale or not:** `assistant_price` in `functions/setup.sh` is its
+  monthly price, KES 1,300 (about $10). Change it there and run the script
+  again. While it is 0, the billing website doesn't offer it, a prompt for it
   is refused, and money sent for it counts towards the monthly fee.
 - **Paying:** on the billing website, under Claude assistant. The prompt carries
   the gym's account number with -AI at the end, like GC-920618-AI. Paybill
