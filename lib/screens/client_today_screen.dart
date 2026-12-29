@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../watch_link.dart';
 import '../widgets/account_button.dart';
 import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
@@ -23,6 +24,25 @@ class ClientShell extends StatefulWidget {
 
 class _ClientShellState extends State<ClientShell> {
   int _tab = 0;
+  WatchLink? _watch;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Lets a Wear OS watch start sets and rests while the phone stays in the
+    // bag.
+    final store = StoreScope.of(context);
+    if (_watch?.store != store) {
+      _watch?.dispose();
+      _watch = WatchLink(store, widget.clientId);
+    }
+  }
+
+  @override
+  void dispose() {
+    _watch?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

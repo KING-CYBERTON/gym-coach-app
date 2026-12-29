@@ -24,3 +24,5 @@ plugins {
 }
 
 include(":app")
+// The Gym Coach watch app, for Wear OS watches.
+include(":wear")
