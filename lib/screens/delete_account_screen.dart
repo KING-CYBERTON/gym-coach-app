@@ -98,5 +98,6 @@ List<String> whatGoes(Profile? profile) => switch (profile) {
   _ => const [
     'Your details, workouts and food plan go with it. Your instructor can no '
         'longer see them.',
+    'Walks you mapped on this phone are deleted too.',
   ],
 };

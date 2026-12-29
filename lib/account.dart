@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import 'report.dart';
+import 'walk_route.dart';
 
 /// Who is using the app. A client's login carries their [clientId].
 @immutable
@@ -272,6 +273,13 @@ class Account extends ChangeNotifier {
             options: HttpsCallableOptions(timeout: const Duration(minutes: 5)),
           )
           .call<void>();
+      if (profile?.clientId case final id? when !kIsWeb) {
+        try {
+          await const RouteFiles().forget(id);
+        } catch (e, s) {
+          report('Deleting routes', e.runtimeType, s);
+        }
+      }
       await signOut();
     } on FirebaseFunctionsException catch (e, s) {
       throw AccountProblem(switch (e.code) {
