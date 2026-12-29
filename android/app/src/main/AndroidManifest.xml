@@ -10,6 +10,9 @@
          this app doesn't do. Google Play wants a reason for each. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove"/>
+    <!-- Asked for the first time a client records a voice note about why
+         they train. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- Asked for when a member checks in at their gym by "I'm at the gym".
          Used once for that check, and never kept. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
@@ -22,7 +25,9 @@
     <application
         android:label="Gym Coach"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <service
             android:name="com.gurfdev.light_compressor_v2.CompressionForegroundService"
             tools:node="remove"/>

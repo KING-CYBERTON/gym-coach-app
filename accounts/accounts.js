@@ -4,6 +4,8 @@
 // - An instructor's login takes the whole gym: exercises, videos, plans, and
 //   every client's records. The clients' logins stay, without a gym, because
 //   they belong to the clients.
+// - Every login takes the motivation recordings its person backed up online,
+//   under `users/{uid}/` in storage.
 // - `payments/{code}` stays, as a record of money received, without the name of
 //   who paid. So do a gym's member payments from the web office, without the
 //   member's name, until the gym itself is deleted.
@@ -35,6 +37,7 @@ export class Accounts {
       await this.db.doc(`checkInCodes/${uid}`).delete();
       await this.db.recursiveDelete(me);
     }
+    await this.bucket.deleteFiles({ prefix: `users/${uid}/` });
     await this.auth.deleteUser(uid).catch((e) => {
       if (e.code !== 'auth/user-not-found') throw e;
     });
@@ -69,6 +72,10 @@ export class Accounts {
     await this.bucket.deleteFiles({ prefix: `gyms/${gym.id}/` });
     await this.#deleteAll(this.#invites(gym.id));
     await this.#deleteBilling(gym.id);
+    // Claude and other agents that `mcp/` let into the gym.
+    for (const name of ['agentConnections', 'agentCodes']) {
+      await this.#deleteAll(this.db.collection(name).where('gymId', '==', gym.id));
+    }
     for (const name of RECORDS) await this.db.recursiveDelete(gym.collection(name));
     await gym.delete();
   }

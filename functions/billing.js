@@ -5,10 +5,10 @@
 // - `users/{login}.gymLocksAt` is a copy of that date for each of the gym's
 //   logins, for `storage.rules` and the clients' app.
 // - `accounts/{number}` says which gym an account number belongs to.
-// - `prompts/{id}` is one PIN prompt sent from the billing website, and how it
-//   ended. The website watches it.
-// - `payments/{M-Pesa code}` is every payment, once. `gymId` is null until the
-//   payment is matched to a gym.
+// - `prompts/{id}` is one payment started on the billing website, by PIN prompt
+//   or by card, and how it ended. The website watches it.
+// - `payments/{code}` is every payment, once, by its M-Pesa code or, for a card,
+//   the id of its prompt. `gymId` is null until the payment is matched to a gym.
 // - `modules/{gymId}` is what a gym has paid for on top of the monthly fee.
 //   Only the Claude assistant for now: `assistantPaidUntil` and
 //   `assistantCreditCents` are written here, and `assistantOn` by the
@@ -26,6 +26,8 @@ const TRIES_A_DAY = 5;
 /** Limits on PIN prompts, because they can be sent to any phone. */
 const PROMPTS_A_DAY = 10;
 const PROMPT_GAP = 60 * 1000;
+/** How long to keep asking whether a card payment went through. */
+const CARD_WAIT = 3 * DAY;
 /** How many payments the app can list. */
 const RECENT = 12;
 
@@ -135,6 +137,11 @@ export function cleanPhone(typed) {
 /** What to ask for so that, with the credit, it makes a month. */
 export const shillingsDue = (monthlyCents, creditCents) =>
   Math.max(1, Math.ceil((monthlyCents - creditCents) / 100));
+
+// Without letters and digits that look alike.
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const cardId = (method) => (method === 'stripe' ? 'ST' : 'PS')
+  + Array.from({ length: 10 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
 
 const PROMPT_PROBLEMS = {
   1: 'lowBalance', 1032: 'cancelled', 1037: 'noAnswer', 1019: 'noAnswer', 2001: 'wrongPin',
@@ -302,10 +309,12 @@ export class Billing {
   }
 
   /**
-   * Notes that a PIN prompt is about to be sent, unless there were too many.
-   * With `module`, the prompt pays for that add-on instead of the monthly fee.
+   * Notes that a PIN prompt is about to be sent or a card page opened, unless
+   * there were too many. With `module`, it pays for that add-on instead of the
+   * monthly fee.
    */
-  startPrompt(gymId, module = null) {
+  startPrompt(gymId, { method = 'mpesa', module = null } = {}) {
+    const byPhone = method === 'mpesa';
     return this.db.runTransaction(async (tx) => {
       const gym = await tx.get(this.#gym(gymId));
       if (!gym.exists) return { refused: 'noBilling' };
@@ -316,18 +325,22 @@ export class Billing {
       const { account, creditCents, prompts } = gym.data();
       const sent = prompts?.day === today ? prompts.count : 0;
       if (sent >= PROMPTS_A_DAY) return { refused: 'tooMany' };
-      if (prompts && now - prompts.at.toDate() < PROMPT_GAP) return { refused: 'tooSoon' };
-      const id = randomBytes(12).toString('hex');
+      if (byPhone && prompts?.at && now - prompts.at.toDate() < PROMPT_GAP) return { refused: 'tooSoon' };
+      const id = byPhone ? randomBytes(12).toString('hex') : cardId(method);
       const shillings = module
         ? shillingsDue(this.priceOf(module), added?.[`${module}CreditCents`] ?? 0)
         : shillingsDue(this.monthlyCents, creditCents);
       tx.create(this.#prompt(id), {
-        gymId, cents: shillings * 100, status: 'waiting', reason: null, createdAt: now,
+        gymId, method, cents: shillings * 100, status: 'waiting', reason: null, createdAt: now,
         ...(module && { module }),
       });
-      tx.update(gym.ref, { prompts: { day: today, count: sent + 1, at: now } });
+      const at = byPhone ? now : prompts?.at ?? null;
+      tx.update(gym.ref, { prompts: { day: today, count: sent + 1, at } });
       return {
-        id, shillings, account: module ? moduleAccount(account, module) : accountName(account),
+        id,
+        shillings,
+        cents: shillings * 100,
+        account: module ? moduleAccount(account, module) : accountName(account),
       };
     });
   }
@@ -343,8 +356,9 @@ export class Billing {
   }
 
   /**
-   * Records a payment made with a PIN prompt. Safaricom may also report it as an
-   * ordinary Paybill payment with the same code, which `receive` counts once.
+   * Records a payment made with a PIN prompt or a card. Safaricom may also report
+   * a prompt as an ordinary Paybill payment with the same code, which `receive`
+   * counts once.
    */
   async promptPaid(id, payment) {
     const prompt = await this.#prompt(id).get();
@@ -355,6 +369,41 @@ export class Billing {
     const result = await this.receive({ ...payment, typedAccount });
     await prompt.ref.update({ status: 'paid', reason: null, code: payment.code });
     return result;
+  }
+
+  /** Keeps what Paystack or Stripe calls this payment, to ask about it later. */
+  cardStarted(id, ref) {
+    return this.#prompt(id).update({ ref });
+  }
+
+  /**
+   * Asks whether a card payment went through and counts it if so, once. `cards`
+   * has Paystack and Stripe by name. `gymId` limits it to that gym's payments.
+   */
+  async settleCard(id, cards, gymId) {
+    const { ref, cents, ...prompt } = (await this.#prompt(id).get()).data() ?? {};
+    if (!ref || prompt.status === 'paid' || (gymId && prompt.gymId !== gymId)) return false;
+    const card = cards[prompt.method];
+    if (!card || !await card.paid({ id, ref, cents })) return false;
+    await this.promptPaid(id, { code: id, cents, paidAt: this.now(), method: prompt.method });
+    return true;
+  }
+
+  /** Settles the latest card payments that were started and never heard of. */
+  async settleCards(cards) {
+    const since = new Date(this.now().getTime() - CARD_WAIT);
+    const recent = await this.db.collection('prompts').where('createdAt', '>', since).get();
+    const waiting = recent.docs.filter((p) => p.data().ref && p.data().status === 'waiting');
+    const settled = [];
+    const problems = [];
+    for (const { id } of waiting) {
+      try {
+        if (await this.settleCard(id, cards)) settled.push(id);
+      } catch (e) {
+        problems.push(e.message);
+      }
+    }
+    return { settled, problems };
   }
 
   /** Uses a payment that matched no gym. Wrong codes are limited per day. */

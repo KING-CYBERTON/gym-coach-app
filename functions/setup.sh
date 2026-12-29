@@ -38,9 +38,10 @@ ask() { # question, pattern
 }
 
 npm ci --no-audit --no-fund
-# Deployed together, because both groups and the website share one project.
+# Deployed together, because all groups and the website share one project.
 npm ci --no-audit --no-fund --prefix ../accounts
 npm ci --no-audit --no-fund --prefix ../alerts
+npm ci --no-audit --no-fund --prefix ../mcp
 npx firebase login --no-localhost
 
 # What each instructor pays a month, in shillings.
@@ -64,6 +65,13 @@ EOF
 for name in MPESA_CONSUMER_KEY MPESA_CONSUMER_SECRET MPESA_PASSKEY; do
   echo "Paste $name for $where. It stays hidden."
   fb functions:secrets:set "$name"
+done
+
+# Paying by card stays off until cards.sh is given real keys.
+for name in PAYSTACK_SECRET_KEY STRIPE_SECRET_KEY; do
+  if ! fb functions:secrets:access "$name" >/dev/null 2>&1; then
+    printf off | fb functions:secrets:set "$name" --data-file=-
+  fi
 done
 
 # Kept between runs, because Safaricom accepts the live address only once. Never
