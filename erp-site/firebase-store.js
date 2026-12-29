@@ -42,13 +42,14 @@ export function firebaseStore() {
           const me = (await getDoc(doc(db, 'users', user.uid))).data();
           // Only a gym's own login runs its office. Clients and logins without a gym can't.
           if (!me || me.clientId != null || me.gymId !== user.uid) return cb({ kind: 'notOwner', email: user.email });
-          const [gym, billing, erp] = await Promise.all(
-            [doc(db, 'gyms', user.uid), doc(db, 'billing', user.uid), doc(db, 'erp', user.uid)].map(getDoc),
+          const [gym, billing, modules] = await Promise.all(
+            [doc(db, 'gyms', user.uid), doc(db, 'billing', user.uid), doc(db, 'modules', user.uid)].map(getDoc),
           );
           const gymName = gym.data()?.name ?? 'Your gym';
           const locksAt = millis(billing.data()?.locksAt);
           if (locksAt != null && locksAt < Date.now()) return cb({ kind: 'locked', gymName });
-          const activeUntil = millis(erp.data()?.activeUntil);
+          // FitOffice is an add-on, like the assistant: see `modules` in firestore.rules.
+          const activeUntil = millis(modules.data()?.officePaidUntil);
           if (activeUntil == null || activeUntil < Date.now()) return cb({ kind: 'off', gymName, activeUntil });
           gymId = user.uid;
           cb({ kind: 'on', gymName, activeUntil, gymId });

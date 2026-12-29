@@ -69,14 +69,15 @@ export class Accounts {
     await this.bucket.deleteFiles({ prefix: `gyms/${gym.id}/` });
     await this.#deleteAll(this.#invites(gym.id));
     await this.#deleteBilling(gym.id);
-    await this.db.doc(`erp/${gym.id}`).delete();
     for (const name of RECORDS) await this.db.recursiveDelete(gym.collection(name));
     await gym.delete();
   }
 
   /** All at once, because a payment can arrive at any moment. */
   async #deleteBilling(gymId) {
-    const batch = this.db.batch().delete(this.db.doc(`billing/${gymId}`));
+    const batch = this.db.batch()
+      .delete(this.db.doc(`billing/${gymId}`))
+      .delete(this.db.doc(`modules/${gymId}`));
     const ofGym = (name) => this.db.collection(name).where('gymId', '==', gymId).get();
     const [accounts, prompts, payments] = await Promise.all(
       ['accounts', 'prompts', 'payments'].map(ofGym),

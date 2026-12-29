@@ -79,13 +79,13 @@ export class CheckIns {
     const me = await this.store.get(`users/${uid}`);
     if (!me?.clientId) no('Only gym members check in here.');
     const gymId = me.gymId;
-    const [erp, billing, settings, client] = await Promise.all([
-      this.store.get(`erp/${gymId}`), this.store.get(`billing/${gymId}`),
+    const [modules, billing, settings, client] = await Promise.all([
+      this.store.get(`modules/${gymId}`), this.store.get(`billing/${gymId}`),
       this.store.get(`gyms/${gymId}/officeSettings/checkIn`), this.store.get(`gyms/${gymId}/clients/${me.clientId}`),
     ]);
     const now = this.now();
     if (!client) no('Your gym no longer has you as a member.');
-    if (!(erp?.activeUntil > now) || (billing?.locksAt != null && billing.locksAt < now)) {
+    if (!(modules?.officePaidUntil > now) || (billing?.locksAt != null && billing.locksAt < now)) {
       no('Your gym doesn\u2019t take check-ins from the app right now. Check in at the front desk.');
     }
     return { gymId, clientId: me.clientId, name: client.name, settings: settings ?? { methods: {} }, now };

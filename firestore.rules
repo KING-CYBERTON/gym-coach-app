@@ -38,15 +38,24 @@ service cloud.firestore {
       allow get: if owns(gymId);
     }
 
-    // The web office for gyms (erp-site/) is a paid add-on, separate from the
-    // monthly fee. Only the payment side writes this: until `activeUntil`, the
-    // gym's own login can use the office's records.
-    function officeOn(gymId) {
-      let path = /databases/$(database)/documents/erp/$(gymId);
-      return exists(path) && get(path).data.activeUntil > request.time;
-    }
-    match /erp/{gymId} {
+    // Add-ons the gym has paid for. The payment functions write what is paid;
+    // the instructor can only switch one on, once it is paid for, or off.
+    match /modules/{gymId} {
       allow get: if owns(gymId);
+      allow update: if runs(gymId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assistantOn'])
+        && request.resource.data.assistantOn is bool
+        && (request.resource.data.assistantOn == false
+          || resource.data.assistantPaidUntil > request.time);
+    }
+
+    // FitOffice, the web office for gyms (erp-site/), is an add-on like the
+    // assistant: its records open while `officePaidUntil` is in the future.
+    // Only the payment side writes that.
+    function officeOn(gymId) {
+      let path = /databases/$(database)/documents/modules/$(gymId);
+      let until = exists(path) ? get(path).data.get('officePaidUntil', null) : null;
+      return until is timestamp && until > request.time;
     }
 
     // The billing website watches a PIN prompt it asked for.

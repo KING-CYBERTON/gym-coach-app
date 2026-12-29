@@ -33,7 +33,7 @@ beforeEach(() => {
   docs = {
     'users/amy': { gymId: 'gym1', clientId: 'c-amy' },
     'users/coach': { gymId: 'gym1', clientId: null },
-    'erp/gym1': { activeUntil: NOW + 86400000 },
+    'modules/gym1': { officePaidUntil: NOW + 86400000 },
     'gyms/gym1/clients/c-amy': { name: 'Amy Achieng' },
     'gyms/gym1/memberships/c-amy': { paidUntil: NOW + 86400000 },
   };
@@ -126,9 +126,9 @@ test('without a paid membership, the app sends them to the desk', async () => {
 test('only members of a gym with the office switched on can check in', async () => {
   await assert.rejects(work().checkIn('coach', { method: 'qr', qr: qr('P') }), /Only gym members/);
   await assert.rejects(work().checkIn('nobody', { method: 'qr', qr: qr('P') }), /Only gym members/);
-  docs['erp/gym1'].activeUntil = NOW - 1;
+  docs['modules/gym1'].officePaidUntil = NOW - 1;
   await assert.rejects(work().checkIn('amy', { method: 'qr', qr: qr('P') }), /front desk/);
-  docs['erp/gym1'].activeUntil = NOW + 1000;
+  docs['modules/gym1'].officePaidUntil = NOW + 1000;
   docs['billing/gym1'] = { locksAt: NOW - 1 };
   await assert.rejects(work().checkIn('amy', { method: 'qr', qr: qr('P') }), /front desk/);
 });

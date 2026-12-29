@@ -4,7 +4,8 @@
 //   Paybill or Till.
 // - `openBilling` gives a gym its account number and free days, and returns the
 //   price.
-// - `startPayment` sends the M-Pesa PIN prompt for the billing website.
+// - `startPayment` sends the M-Pesa PIN prompt for the billing website, for
+//   the monthly fee or for an add-on such as the Claude assistant.
 // - `claimPayment` lets an instructor use a payment that arrived without a
 //   right account number, by its M-Pesa code.
 // - `findMissedPayments` asks Safaricom for payments it never reported.
@@ -28,6 +29,11 @@ setGlobalOptions({ region: 'africa-south1', maxInstances: 5 });
 
 const monthlyKes = defineInt('MONTHLY_KES', {
   description: 'What a gym pays for one month, in whole shillings',
+});
+// 0 keeps the Claude assistant off the billing website and out of the app.
+const assistantKes = defineInt('ASSISTANT_KES', {
+  default: 0,
+  description: 'What the Claude assistant costs a gym each month, in whole shillings. 0 while it is not for sale',
 });
 const freeDays = defineInt('FREE_DAYS', {
   default: 14,
@@ -58,6 +64,7 @@ const db = getFirestore();
 const billing = () => new Billing(db, {
   monthlyCents: monthlyKes.value() * 100,
   freeDays: freeDays.value(),
+  assistantCents: assistantKes.value() * 100,
 });
 
 const digest = (s) => createHash('sha256').update(s).digest();
@@ -142,7 +149,7 @@ async function instructor(request) {
 
 export const openBilling = onCall(async (request) => {
   await billing().open(await instructor(request));
-  return { monthlyCents: monthlyKes.value() * 100 };
+  return { monthlyCents: monthlyKes.value() * 100, assistantCents: assistantKes.value() * 100 };
 });
 
 export const startPayment = onCall(
@@ -156,7 +163,11 @@ export const startPayment = onCall(
     if (!shortCode.value()) {
       throw new HttpsError('failed-precondition', 'M-Pesa payments are not switched on yet.');
     }
-    const prompt = await billing().startPrompt(gymId);
+    const asked = request.data?.module;
+    if (asked !== undefined && asked !== null && asked !== 'assistant') {
+      throw new HttpsError('invalid-argument', 'There is no such add-on.');
+    }
+    const prompt = await billing().startPrompt(gymId, asked ?? null);
     switch (prompt.refused) {
       case 'tooSoon':
         throw new HttpsError('resource-exhausted', 'Wait a minute before asking for another prompt.');
@@ -164,6 +175,8 @@ export const startPayment = onCall(
         throw new HttpsError('resource-exhausted', 'Too many tries today. Try again tomorrow.');
       case 'noBilling':
         throw new HttpsError('failed-precondition', 'This gym has no account number yet.');
+      case 'notForSale':
+        throw new HttpsError('failed-precondition', "The Claude assistant isn't for sale yet.");
     }
     const token = urlToken.value().trim();
     try {

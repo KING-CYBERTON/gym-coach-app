@@ -289,9 +289,34 @@ test('only the instructor who asked for a PIN prompt can watch it', async () => 
   await no(updateDoc(doc(as('coach'), 'prompts/x'), { status: 'paid' }));
 });
 
-// The web office (erp-site/) is a paid add-on, switched on in `erp/{gymId}`.
-const office = (activeUntil) => env.withSecurityRulesDisabled((c) =>
-  setDoc(doc(c.firestore(), 'erp/coach'), { activeUntil: new Date(activeUntil) }));
+test('only the instructor sees the add-ons, and switches one on only once paid', async () => {
+  const day = 86400000;
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'modules/coach'), {
+    assistantOn: false, assistantPaidUntil: new Date(Date.now() + day), assistantCreditCents: 0,
+  }));
+  const coach = as('coach');
+  await yes(getDoc(doc(coach, 'modules/coach')));
+  await no(getDoc(doc(as('rival'), 'modules/coach')));
+  await no(getDoc(doc(as('amy'), 'modules/coach')));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: true }));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: false }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantOn: 'yes' }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantPaidUntil: new Date(9e12) }));
+  await no(updateDoc(doc(as('rival'), 'modules/coach'), { assistantOn: true }));
+  await no(setDoc(doc(as('rival'), 'modules/rival'), { assistantOn: true, assistantPaidUntil: new Date(9e12) }));
+  await no(deleteDoc(doc(coach, 'modules/coach')));
+
+  // Not paid for, or no longer: it can't be switched on, only off.
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'modules/coach'), {
+    assistantOn: true, assistantPaidUntil: new Date(Date.now() - day),
+  }));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: false }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantOn: true }));
+});
+
+// FitOffice (erp-site/) is a paid add-on, open while `officePaidUntil` is ahead.
+const office = (until) => env.withSecurityRulesDisabled((c) =>
+  setDoc(doc(c.firestore(), 'modules/coach'), { officePaidUntil: new Date(until) }, { merge: true }));
 const OFFICE = ['staff', 'cards', 'visits', 'classes', 'membershipPlans', 'memberships', 'memberPayments', 'officeSettings'];
 
 test('the office\u2019s records stay closed until the add-on is paid for', async () => {
@@ -312,11 +337,16 @@ test('the office\u2019s records stay closed until the add-on is paid for', async
 });
 
 test('nobody switches the office on for themselves, and only the gym sees it', async () => {
-  await no(setDoc(doc(as('coach'), 'erp/coach'), { activeUntil: new Date(9e12) }));
+  await no(setDoc(doc(as('coach'), 'modules/coach'), { officePaidUntil: new Date(9e12) }));
   await office(Date.now() + 60000);
-  await yes(getDoc(doc(as('coach'), 'erp/coach')));
-  await no(getDoc(doc(as('rival'), 'erp/coach')));
-  await no(updateDoc(doc(as('coach'), 'erp/coach'), { activeUntil: new Date(9e12) }));
+  await yes(getDoc(doc(as('coach'), 'modules/coach')));
+  await no(getDoc(doc(as('rival'), 'modules/coach')));
+  await no(updateDoc(doc(as('coach'), 'modules/coach'), { officePaidUntil: new Date(9e12) }));
+  // Paying for the assistant doesn't open the office.
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'modules/coach'),
+    { assistantOn: true, assistantPaidUntil: new Date(9e12) }));
+  await no(getDocs(collection(as('coach'), 'gyms/coach/visits')));
+  await office(Date.now() + 60000);
   await no(getDocs(collection(as('rival'), 'gyms/coach/visits')));
   await no(getDocs(collection(as('amy'), 'gyms/coach/visits')));
   await no(getDoc(doc(as('amy'), 'gyms/coach/cards/04A1B2C3')));
