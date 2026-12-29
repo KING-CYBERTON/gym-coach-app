@@ -65,7 +65,7 @@ jobs:
           path: build/app/outputs/flutter-apk/app-*-release.apk
       # The watch app in android/wear, signed with the same test key: Wear OS
       # only lets the two talk when they match.
-      - run: ./gradlew --no-daemon :wear:testReleaseUnitTest :wear:assembleRelease -PbuildNumber=${{ github.run_number }}
+      - run: ./gradlew --no-daemon :wear:testDebugUnitTest :wear:assembleRelease -PbuildNumber=${{ github.run_number }}
         working-directory: android
       - uses: actions/upload-artifact@v7
         with:
