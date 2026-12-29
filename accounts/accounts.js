@@ -58,7 +58,9 @@ export class Accounts {
 
   /** All at once, because a payment can arrive at any moment. */
   async #deleteBilling(gymId) {
-    const batch = this.db.batch().delete(this.db.doc(`billing/${gymId}`));
+    const batch = this.db.batch()
+      .delete(this.db.doc(`billing/${gymId}`))
+      .delete(this.db.doc(`modules/${gymId}`));
     const ofGym = (name) => this.db.collection(name).where('gymId', '==', gymId).get();
     const [accounts, prompts, payments] = await Promise.all(
       ['accounts', 'prompts', 'payments'].map(ofGym),
