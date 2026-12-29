@@ -47,12 +47,12 @@ npx firebase login --no-localhost
 # What each instructor pays a month, in shillings.
 price=300
 # What the Claude assistant add-on costs a month. 0 keeps it off sale, hidden
-# on the website and in the app.
-assistant_price=0
+# on the website and in the app. About $10; M-Pesa takes only shillings.
+assistant_price=1300
 paybill=4573835
 # Safaricom's own test Paybill.
 if [[ "$where" == sandbox ]]; then paybill=174379; fi
-echo "Setting up $where payments: KES $price a month to Paybill $paybill."
+echo "Setting up $where payments: KES $price a month, and KES $assistant_price for the Claude assistant, to Paybill $paybill."
 phone=$(ask "Safaricom number on that Paybill, like 254712345678" '254[17][0-9]{8}')
 cat > "$env_file" <<EOF
 MONTHLY_KES=$price
