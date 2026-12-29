@@ -55,6 +55,23 @@ class MonthlyFee {
   final List<({String code, int cents, DateTime at})> payments;
 }
 
+/// What a gym has paid for on top of the monthly fee, from `modules/{gymId}`.
+/// The app shows an add-on only once it is paid for.
+class GymModules {
+  GymModules.fromJson(Map<String, dynamic> j)
+    : assistantPaidUntil = (j['assistantPaidUntil'] as Timestamp?)?.toDate(),
+      assistantOn = j['assistantOn'] == true;
+
+  /// Until when the Claude assistant is paid for. Null if it never was.
+  final DateTime? assistantPaidUntil;
+
+  /// Whether the instructor has switched it on.
+  final bool assistantOn;
+
+  bool assistantPaidOn(DateTime moment) =>
+      assistantPaidUntil?.isAfter(moment) ?? false;
+}
+
 /// A problem to show to the person as it is written.
 class AccountProblem implements Exception {
   const AccountProblem(this.message);
@@ -73,6 +90,8 @@ enum AccountStatus { loading, signedOut, needsRole, ready, failed }
 /// - `invites/{code}` ties one client in one gym to whoever signs up with it.
 /// - `billing/{uid of the instructor}` is the gym's monthly fee. The date the
 ///   gym locks is copied to each of its logins as `gymLocksAt`.
+/// - `modules/{uid of the instructor}` is what the gym pays for on top, such
+///   as the Claude assistant.
 class Account extends ChangeNotifier {
   Account(this._auth, this.db, this._functions) {
     _authSub = _auth.authStateChanges().listen(_onUser);
@@ -85,6 +104,7 @@ class Account extends ChangeNotifier {
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _profileSub;
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _feeSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _modulesSub;
   Timer? _lockTimer;
 
   bool _savingRole = false;
@@ -94,6 +114,20 @@ class Account extends ChangeNotifier {
 
   /// Null for clients, and until the fee is set up in Firebase.
   MonthlyFee? fee;
+
+  /// Null for clients, and for gyms that have never paid for an add-on.
+  GymModules? modules;
+
+  /// Whether the Claude assistant is paid for now, so the app shows it.
+  bool get assistantPaid =>
+      !locked && (modules?.assistantPaidOn(DateTime.now()) ?? false);
+
+  /// Switches the Claude assistant on or off for this gym. The security rules
+  /// refuse to switch it on unless it is paid for.
+  Future<void> setAssistantOn(bool on) => db
+      .collection('modules')
+      .doc(profile!.gymId)
+      .update({'assistantOn': on});
 
   DateTime? _locksAt;
 
@@ -121,9 +155,11 @@ class Account extends ChangeNotifier {
   void _onUser(User? user) {
     _profileSub?.cancel();
     _feeSub?.cancel();
+    _modulesSub?.cancel();
     _lockTimer?.cancel();
     profile = null;
     fee = null;
+    modules = null;
     _locksAt = null;
     changesLost = false;
     beforeSignOut = null;
@@ -151,7 +187,10 @@ class Account extends ChangeNotifier {
               );
               final locksAt = (data['gymLocksAt'] as Timestamp?)?.toDate();
               if (found == profile && locksAt == _locksAt) return;
-              if (found != profile && found.isInstructor) _watchFee(user.uid);
+              if (found != profile && found.isInstructor) {
+                _watchFee(user.uid);
+                _watchModules(user.uid);
+              }
               profile = found;
               _locksAt = locksAt;
               if (!locked) changesLost = false;
@@ -207,6 +246,21 @@ class Account extends ChangeNotifier {
     );
   }
 
+  void _watchModules(String gymId) {
+    _modulesSub?.cancel();
+    _modulesSub = db.collection('modules').doc(gymId).snapshots().listen(
+      (doc) {
+        modules = switch (doc.data()) {
+          final data? => GymModules.fromJson(data),
+          null => null,
+        };
+        notifyListeners();
+      },
+      // Refused until the rules for it are in Firebase, and then nothing shows.
+      onError: (_) {},
+    );
+  }
+
   /// All a client can see while the gym is locked. Null without a plan.
   Future<String?> todaysWorkoutName() async {
     final answer = await _functions
@@ -214,6 +268,29 @@ class Account extends ChangeNotifier {
         .call<Object?>()
         .timeout(const Duration(seconds: 20));
     return (answer.data as Map?)?['name'] as String?;
+  }
+
+  /// Asks the gym's web office, FitOffice, for this client's check-in: which
+  /// ways their gym takes, an email code, or checking in or out. `checkin/` in
+  /// Firebase does the work.
+  Future<Map<String, Object?>> gymCheckIn(Map<String, Object?> data) async {
+    try {
+      final answer = await _functions
+          .httpsCallable('memberCheckIn')
+          .call<Object?>(data)
+          .timeout(const Duration(seconds: 20));
+      return Map<String, Object?>.from(answer.data as Map? ?? const {});
+    } on TimeoutException {
+      throw const AccountProblem(_offline);
+    } on FirebaseFunctionsException catch (e, s) {
+      throw AccountProblem(switch (e.code) {
+        'failed-precondition' => e.message ?? "That didn't work. Try again.",
+        'unavailable' || 'deadline-exceeded' => _offline,
+        // Until `checkin/` is in Firebase.
+        'not-found' => "Your gym doesn't take check-ins from the app yet.",
+        _ => _unexpected(e, s, 'Checking in'),
+      });
+    }
   }
 
   void _set(AccountStatus s) {
@@ -418,6 +495,7 @@ class Account extends ChangeNotifier {
     _authSub.cancel();
     _profileSub?.cancel();
     _feeSub?.cancel();
+    _modulesSub?.cancel();
     _lockTimer?.cancel();
     super.dispose();
   }
