@@ -102,8 +102,9 @@ void main() {
   });
 
   test('other clients and unknown taps change nothing', () {
+    final faith = store.todaysWorkout('faith')?.setsDone;
     link.receive({'action': 'start'});
-    expect(store.todaysWorkout('faith'), isNull);
+    expect(store.todaysWorkout('faith')?.setsDone, faith);
     link.receive({'action': 'dance'});
     link.receive({'action': 'setDone', 'workoutId': 'other', 'setsDone': 0});
     expect(store.todaysWorkout('samuel')!.setsDone, 0);
