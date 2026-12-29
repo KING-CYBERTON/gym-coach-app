@@ -19,6 +19,11 @@ live board. Each client sees only their own workout.
   oldest first, so new ones layer on the old. The app asks for a new one at
   milestones (the first workout, 5, 10, 25, 50, 75, then every 50). A client
   can back one up online, one at a time, and delete that copy at any time.
+- **Meal plans:** nine ready-made food plans for weight loss, body tone and
+  muscle building, with Kenyan food, in `lib/meal_library.dart`. The
+  instructor starts a client's food plan from one and changes it from there.
+  They are general plans, not medical advice. Their calories are rounded
+  estimates from USDA FoodData Central, which is in the public domain.
 - **Logins:** the instructor signs up and gives each client a code. The client
   signs up with it and sees only their own plan. Sets marked on one phone show
   on the other.
@@ -145,6 +150,31 @@ to allow the Pull Transactions API for the Paybill.
 
 **Changing the price:** change `price` in `functions/setup.sh` and run the same
 command again.
+
+## Add-ons: the Claude assistant
+
+An add-on is something a gym pays for on top of the monthly fee. The first is
+the Claude assistant: instructors using their gym from Claude. It stays hidden
+until it is paid for, and off until the instructor switches it on.
+
+- **For sale or not:** `ASSISTANT_KES` in `functions/setup.sh` is its monthly
+  price. While it is 0, the billing website doesn't offer it, a prompt for it
+  is refused, and money sent for it counts towards the monthly fee.
+- **Paying:** on the billing website, under Claude assistant. The prompt carries
+  the gym's account number with -AI at the end, like GC-920618-AI. Paybill
+  payments typed that way count for it too. Part payments wait as credit, and
+  reversed payments are taken back, as for the fee.
+- **Where it is kept:** `modules/{gymId}`: `assistantPaidUntil` and
+  `assistantCreditCents`, written only by the payment functions, and
+  `assistantOn`, which the instructor switches. The rules allow switching it
+  on only while it is paid for.
+- **In the app:** the account menu shows Claude assistant only while it is
+  paid for. It has the switch and says how to connect Claude. The app names
+  the website for paying but never links to it.
+- **Gating the assistant itself:** `assistantOpen(modules, billing)` in
+  `functions/billing.js` is true only when it is paid for, switched on and the
+  gym isn't locked. The assistant's sign-in and every request to it should
+  check it.
 
 ## The landing page
 

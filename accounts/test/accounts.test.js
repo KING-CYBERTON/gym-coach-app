@@ -38,6 +38,7 @@ async function addGym(coach, clients) {
     [gym]: { name: 'Gym' },
     [`users/${coach}`]: { gymId: coach, clientId: null },
     [`billing/${coach}`]: { account: `n-${coach}` },
+    [`modules/${coach}`]: { assistantOn: true },
     [`accounts/n-${coach}`]: { gymId: coach },
     [`prompts/p-${coach}`]: { gymId: coach },
     [`payments/m-${coach}`]: { gymId: coach, cents: 100, payer: 'Jane' },

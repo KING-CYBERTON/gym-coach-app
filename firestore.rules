@@ -38,6 +38,17 @@ service cloud.firestore {
       allow get: if owns(gymId);
     }
 
+    // Add-ons the gym has paid for. The payment functions write what is paid;
+    // the instructor can only switch one on, once it is paid for, or off.
+    match /modules/{gymId} {
+      allow get: if owns(gymId);
+      allow update: if runs(gymId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assistantOn'])
+        && request.resource.data.assistantOn is bool
+        && (request.resource.data.assistantOn == false
+          || resource.data.assistantPaidUntil > request.time);
+    }
+
     // The billing website watches a PIN prompt it asked for.
     match /prompts/{id} {
       allow get: if signedIn() && resource.data.gymId == request.auth.uid;
