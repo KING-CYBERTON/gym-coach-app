@@ -107,5 +107,6 @@ List<String> whatGoes(Profile? profile) => switch (profile) {
         'longer see them.',
     'Your motivation recordings are deleted from this phone, along with any '
         'copies you backed up online.',
+    'Walks you mapped on this phone are deleted too.',
   ],
 };

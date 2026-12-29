@@ -8,14 +8,17 @@ import '../motivations.dart';
 import '../step_counter.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../walk_route.dart';
 import '../widgets/account_button.dart';
 import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
+import '../widgets/route_map.dart';
 import 'check_in_screen.dart';
 import 'food_screen.dart';
 import 'motivations_screen.dart';
 import 'reminders_screen.dart';
+import 'route_screen.dart';
 import 'video_screen.dart';
 
 /// The client's side of the app: today's workout, and today's food.
@@ -24,12 +27,18 @@ class ClientShell extends StatefulWidget {
     super.key,
     required this.clientId,
     this.steps = const PhoneSteps(),
+    this.location = const PhoneLocation(),
+    this.routes = const RouteFiles(),
   });
 
   final String clientId;
 
   /// Counts the client's steps during walking exercises.
   final StepSource steps;
+
+  /// Maps the client's walk, if they ask for it.
+  final LocationSource location;
+  final RouteKeeper routes;
 
   @override
   State<ClientShell> createState() => _ClientShellState();
@@ -38,6 +47,7 @@ class ClientShell extends StatefulWidget {
 class _ClientShellState extends State<ClientShell> {
   int _tab = 0;
   StepTracker? _steps;
+  RouteTracker? _routes;
 
   @override
   void didChangeDependencies() {
@@ -46,18 +56,28 @@ class _ClientShellState extends State<ClientShell> {
     if (_steps?.store != store) {
       _steps?.dispose();
       _steps = StepTracker(store, widget.clientId, source: widget.steps);
+      _routes?.dispose();
+      _routes = RouteTracker(
+        store,
+        widget.clientId,
+        source: widget.location,
+        keeper: widget.routes,
+      );
     }
   }
 
   @override
   void dispose() {
     _steps?.dispose();
+    _routes?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      StepsScope(tracker: _steps!, child: _body(context));
+  Widget build(BuildContext context) => StepsScope(
+    tracker: _steps!,
+    child: RoutesScope(tracker: _routes!, child: _body(context)),
+  );
 
   Widget _body(BuildContext context) {
     final today = ClientTodayScreen(clientId: widget.clientId);
@@ -196,8 +216,7 @@ class _Preview extends StatelessWidget {
                       store.targetFor(client, item),
                       timed: store.exercise(item.exerciseId)?.timed ?? false,
                       countsSteps:
-                          store.exercise(item.exerciseId)?.countsSteps ??
-                          false,
+                          store.exercise(item.exerciseId)?.countsSteps ?? false,
                     ),
                   ),
                 ),
@@ -210,6 +229,7 @@ class _Preview extends StatelessWidget {
           onPressed: () => _start(context, store),
           child: const Text('Start workout'),
         ),
+        const _MyWalksButton(),
       ],
     );
   }
@@ -373,6 +393,7 @@ class _Training extends StatelessWidget {
         if (item.countsSteps) ...[
           const SizedBox(height: 12),
           _StepsCard(item: item),
+          _RouteCard(workout: w, item: item),
         ],
         if (exercise != null && exercise.note.isNotEmpty) ...[
           const SizedBox(height: 6),
@@ -601,6 +622,135 @@ class _StepsCard extends StatelessWidget {
   }
 }
 
+/// The walk so far on a map, or the offer to draw one. Says what is recorded
+/// before the phone asks for the client's location, as Google Play requires.
+class _RouteCard extends StatelessWidget {
+  const _RouteCard({required this.workout, required this.item});
+
+  final Workout workout;
+  final WorkoutItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final tracker = RoutesScope.maybeOf(context);
+    final state = tracker?.state ?? RouteState.notNeeded;
+    if (tracker == null || state == RouteState.notNeeded) {
+      return const SizedBox.shrink();
+    }
+    final route = tracker.route(workout.id, item.id);
+    final drawn = route != null && !route.isEmpty;
+    final recording = state == RouteState.recording;
+    final note = switch (state) {
+      RouteState.recording when !drawn =>
+        'Finding where you are. Start walking, and the line appears after a '
+            'few metres. It works best outdoors.',
+      RouteState.recording => null,
+      RouteState.refused =>
+        "Your walk isn't being mapped. If nothing opens when you press below, "
+            "open your phone's settings, find Gym Coach under Apps, and allow "
+            'Location.',
+      RouteState.roughOnly =>
+        "Gym Coach can only see roughly where you are. In your phone's "
+            'settings, find Gym Coach under Apps, then Location, and turn on '
+            'precise location.',
+      RouteState.locationOff =>
+        "Your phone's location is switched off. Turn it on, then press below.",
+      RouteState.failed =>
+        "Your phone couldn't map this walk. You can try again.",
+      _ when drawn => null,
+      _ =>
+        'Walking outside? Gym Coach can use your location to draw your '
+            'route on a map. It records from when you press the button until '
+            'you stop or finish this exercise, even while your screen is off '
+            'or the app is in the background. The route stays on this phone.',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (drawn) _RoutePreview(tracker, route),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+              child: Column(
+                children: [
+                  if (note != null)
+                    Text(
+                      note,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 15, color: inkSoft),
+                    ),
+                  TextButton.icon(
+                    onPressed: recording ? tracker.stop : tracker.start,
+                    icon: Icon(
+                      recording
+                          ? Icons.stop_circle_outlined
+                          : Icons.map_outlined,
+                    ),
+                    label: Text(
+                      recording
+                          ? 'Stop mapping'
+                          : drawn
+                          ? 'Go on mapping'
+                          : 'Map my walk',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A small map with the distance under it. Opens the big one.
+class _RoutePreview extends StatelessWidget {
+  const _RoutePreview(this.tracker, this.route);
+
+  final RouteTracker tracker;
+  final WalkRoute route;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SizedBox(height: 220, child: RouteMap(route, still: true)),
+      ListTile(
+        title: Text(describeRoute(route)),
+        subtitle: const Text('Open the map'),
+        trailing: const Icon(Icons.open_in_full),
+        onTap: () => openRoute(context, tracker, route),
+      ),
+    ],
+  );
+}
+
+/// Shows once there is a walk to look back at.
+class _MyWalksButton extends StatelessWidget {
+  const _MyWalksButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final tracker = RoutesScope.maybeOf(context);
+    if (tracker == null || tracker.routes.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Center(
+      child: TextButton.icon(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => MyWalksScreen(tracker)),
+        ),
+        icon: const Icon(Icons.map_outlined),
+        label: const Text('My walks'),
+      ),
+    );
+  }
+}
+
 class _Finished extends StatelessWidget {
   const _Finished({required this.workout, required this.client});
 
@@ -608,47 +758,63 @@ class _Finished extends StatelessWidget {
   final Client client;
 
   @override
-  Widget build(BuildContext context) => PageBody(
-    bottom: 24,
-    children: [
-      const SizedBox(height: 12),
-      MilestoneOffer(clientId: client.id),
-      Text('Done for today', style: Theme.of(context).textTheme.headlineMedium),
-      const SizedBox(height: 4),
-      Text(
-        '${workout.setsDone} of ${workout.setsTotal} sets finished',
-        style: const TextStyle(fontSize: 17, color: inkSoft),
-      ),
-      const SizedBox(height: 16),
-      Card(
-        child: Column(
-          children: [
-            for (final (i, item) in workout.items.indexed) ...[
-              if (i > 0) const Divider(),
-              ListTile(
-                title: Text(item.name),
-                subtitle: Text(
-                  [
-                    describeTarget(
-                      item.target,
-                      timed: item.timed,
-                      countsSteps: item.countsSteps,
+  Widget build(BuildContext context) {
+    final tracker = RoutesScope.maybeOf(context);
+    final walks = [
+      for (final item in workout.items)
+        if (tracker?.route(workout.id, item.id) case final r? when !r.isEmpty)
+          r,
+    ];
+    return PageBody(
+      bottom: 24,
+      children: [
+        const SizedBox(height: 12),
+        MilestoneOffer(clientId: client.id),
+        Text(
+          'Done for today',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${workout.setsDone} of ${workout.setsTotal} sets finished',
+          style: const TextStyle(fontSize: 17, color: inkSoft),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Column(
+            children: [
+              for (final (i, item) in workout.items.indexed) ...[
+                if (i > 0) const Divider(),
+                ListTile(
+                  title: Text(item.name),
+                  subtitle: Text(
+                    [
+                      describeTarget(
+                        item.target,
+                        timed: item.timed,
+                        countsSteps: item.countsSteps,
+                      ),
+                      if (item.countsSteps) 'Walked ${describeSteps(item)}',
+                    ].join('\n'),
+                  ),
+                  trailing: Text(
+                    '${item.done} of ${item.target.sets}',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                     ),
-                    if (item.countsSteps) 'Walked ${describeSteps(item)}',
-                  ].join('\n'),
-                ),
-                trailing: Text(
-                  '${item.done} of ${item.target.sets}',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
-    ],
-  );
+        for (final r in walks) ...[
+          SectionTitle('Where you walked: ${r.name}'),
+          Card(child: _RoutePreview(tracker!, r)),
+        ],
+        const _MyWalksButton(),
+      ],
+    );
+  }
 }
