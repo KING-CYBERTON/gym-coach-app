@@ -68,6 +68,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>To record exercise videos, and videos of yourself about why you train.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>To draw your walk on a map. The route stays on your phone.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>To record your voice in videos and voice notes.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

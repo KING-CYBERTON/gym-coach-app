@@ -123,8 +123,15 @@ class _ItemCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   Text(
-                    '${describeTarget(item.target, timed: item.timed)} · '
-                    '${item.done} done',
+                    [
+                      describeTarget(
+                        item.target,
+                        timed: item.timed,
+                        countsSteps: item.countsSteps,
+                      ),
+                      '${item.done} done',
+                      if (item.countsSteps) describeSteps(item),
+                    ].join(' · '),
                     style: const TextStyle(color: inkSoft),
                   ),
                   Wrap(
@@ -153,6 +160,7 @@ class _ItemCard extends StatelessWidget {
                             subtitle: 'For ${client.name}, today only',
                             target: item.target,
                             timed: item.timed,
+                            countsSteps: item.countsSteps,
                           );
                           if (t != null) {
                             store.changeToday(workout, item, t);

@@ -157,20 +157,23 @@ void showNote(BuildContext context, String text, {SnackBarAction? action}) {
     );
 }
 
-/// Edits sets, reps, weight and rest. Returns null when dismissed.
+/// Edits sets, reps, weight and rest, and steps for an exercise that
+/// [countsSteps]. Returns null when dismissed.
 Future<Target?> editTarget(
   BuildContext context, {
   required String title,
   required String subtitle,
   required Target target,
   required bool timed,
+  bool countsSteps = false,
   Target? resetTo,
 }) => showModalBottomSheet<Target>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   constraints: const BoxConstraints(maxWidth: 560),
-  builder: (_) => _TargetSheet(title, subtitle, target, timed, resetTo),
+  builder: (_) =>
+      _TargetSheet(title, subtitle, target, timed, countsSteps, resetTo),
 );
 
 class _TargetSheet extends StatefulWidget {
@@ -179,6 +182,7 @@ class _TargetSheet extends StatefulWidget {
     this.subtitle,
     this.target,
     this.timed,
+    this.countsSteps,
     this.resetTo,
   );
 
@@ -186,6 +190,7 @@ class _TargetSheet extends StatefulWidget {
   final String subtitle;
   final Target target;
   final bool timed;
+  final bool countsSteps;
   final Target? resetTo;
 
   @override
@@ -246,6 +251,15 @@ class _TargetSheetState extends State<_TargetSheet> {
             step: 15,
             onChanged: (v) => setState(() => t = t.copyWith(rest: v.round())),
           ),
+          if (widget.countsSteps)
+            NumberRow(
+              label: 'Steps',
+              value: t.steps.toDouble(),
+              max: 99999,
+              step: 500,
+              onChanged: (v) =>
+                  setState(() => t = t.copyWith(steps: v.round())),
+            ),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: () => Navigator.pop(context, t),
@@ -256,7 +270,7 @@ class _TargetSheetState extends State<_TargetSheet> {
               onPressed: () => Navigator.pop(context, resetTo),
               child: Text(
                 'Go back to the plan: '
-                '${describeTarget(resetTo, timed: widget.timed)}',
+                '${describeTarget(resetTo, timed: widget.timed, countsSteps: widget.countsSteps)}',
               ),
             ),
         ],

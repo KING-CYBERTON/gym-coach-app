@@ -38,7 +38,7 @@ async function addGym(coach, clients) {
     [gym]: { name: 'Gym' },
     [`users/${coach}`]: { gymId: coach, clientId: null },
     [`billing/${coach}`]: { account: `n-${coach}` },
-    [`modules/${coach}`]: { assistantOn: true },
+    [`modules/${coach}`]: { assistantOn: true, officePaidUntil: new Date(9e12) },
     [`accounts/n-${coach}`]: { gymId: coach },
     [`prompts/p-${coach}`]: { gymId: coach },
     [`payments/m-${coach}`]: { gymId: coach, cents: 100, payer: 'Jane' },
@@ -46,7 +46,16 @@ async function addGym(coach, clients) {
     [`agentCodes/o-${coach}`]: { gymId: coach },
     [`${gym}/exercises/squat`]: {},
     [`${gym}/plans/first`]: {},
+    [`${gym}/staff/s-1`]: { name: 'Joy' },
+    [`${gym}/cards/STAFF1`]: { holderType: 'staff', holderId: 's-1' },
+    [`${gym}/visits/v-staff`]: { holderType: 'staff', holderId: 's-1' },
+    [`${gym}/classes/k-1`]: { staffId: 's-1' },
+    [`${gym}/membershipPlans/m-1`]: { name: 'Monthly' },
   };
+  clients.forEach((name, i) => Object.assign(docs, {
+    // A payment's id doesn't name the member, so it is easy to see it stay.
+    [`${gym}/memberPayments/pay-${i}`]: { clientId: `c-${name}`, name, cents: 300000 },
+  }));
   for (const name of clients) {
     Object.assign(docs, {
       [`users/${name}`]: { gymId: coach, clientId: `c-${name}`, inviteCode: `i-${name}` },
@@ -55,6 +64,9 @@ async function addGym(coach, clients) {
       [`${gym}/clients/c-${name}`]: { injuries: 'Knee' },
       [`${gym}/foodPlans/c-${name}`]: {},
       [`${gym}/workouts/w-${name}`]: { clientId: `c-${name}` },
+      [`${gym}/visits/v-${name}`]: { holderType: 'member', holderId: `c-${name}` },
+      [`${gym}/cards/K-${name}`]: { holderType: 'member', holderId: `c-${name}` },
+      [`${gym}/memberships/c-${name}`]: { clientId: `c-${name}` },
     });
   }
   await Promise.all(Object.entries(docs).map(([path, data]) => db.doc(path).set(data)));
@@ -80,8 +92,11 @@ test('a client takes only their own records with them', async () => {
   const before = await paths();
   await accounts.delete('amy');
   const gone = before.filter((p) => /amy/.test(p));
-  assert.equal(gone.length, 6);
+  assert.equal(gone.length, 9);
   assert.deepEqual(await paths(), before.filter((p) => !gone.includes(p)));
+  // Her payment stays in the gym's books, without saying who paid.
+  assert.deepEqual((await db.doc('gyms/coach/memberPayments/pay-0').get()).data(), { cents: 300000 });
+  assert.equal((await db.doc('gyms/coach/memberPayments/pay-1').get()).data().name, 'ben');
   assert.deepEqual(await logins(), ['ben', 'coach']);
   assert.deepEqual(await videos(), [
     'gyms/coach/videos/squat/a.mp4',
