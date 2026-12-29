@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'firestore_repository.dart';
+import 'motivations.dart';
 import 'reminders.dart';
 import 'repository.dart';
 import 'sample_data.dart';
@@ -206,12 +207,21 @@ class _Session extends StatefulWidget {
 class _SessionState extends State<_Session> {
   late Store _store = _open();
   Reminders? _reminders;
+  Motivations? _motivations;
   AppLifecycleListener? _resumed;
 
   @override
   void initState() {
     super.initState();
     final clientId = widget.profile.clientId;
+    if (clientId != null && !kIsWeb) {
+      final uid = widget.account.uid;
+      _motivations = Motivations(
+        DeviceMotivationFiles(uid),
+        backup: FirebaseMotivationBackup(FirebaseStorage.instance, uid: uid),
+      );
+      unawaited(_motivations!.load());
+    }
     if (clientId == null || !_reminds) return;
     final account = widget.account;
     final reminders = _reminders = Reminders(
@@ -253,6 +263,7 @@ class _SessionState extends State<_Session> {
     _resumed?.dispose();
     _store.dispose();
     _reminders?.dispose();
+    _motivations?.dispose();
     super.dispose();
   }
 
@@ -267,7 +278,10 @@ class _SessionState extends State<_Session> {
     store: _store,
     child: RemindersScope(
       notifier: _reminders,
-      child: _app('session', _SessionHome(widget.profile, _reopen)),
+      child: MotivationsScope(
+        notifier: _motivations,
+        child: _app('session', _SessionHome(widget.profile, _reopen)),
+      ),
     ),
   );
 }
