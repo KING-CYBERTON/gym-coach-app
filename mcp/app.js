@@ -7,7 +7,7 @@
 //   `/oauth/disconnect` are for our own page, `billing-site/connect.html`.
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Connections } from './connections.js';
-import { Gym } from './gym.js';
+import { Gym, Problem } from './gym.js';
 import {
   agentAt, readRequest, register, resourceMetadata, returnTo, SCOPE, serverMetadata,
 } from './oauth.js';
@@ -113,6 +113,13 @@ export function createApp({ db, auth, site, logger, now = () => new Date() }) {
     }
     const gymId = await instructor(req, res);
     if (!gymId) return;
+    try {
+      await new Gym(db, gymId, now).checkOpen();
+    } catch (e) {
+      if (!(e instanceof Problem)) throw e;
+      res.status(403).json({ problem: e.message });
+      return;
+    }
     const code = await connections.approve(gymId, {
       ...asked, agent: agentAt(asked.redirectUri), canWrite: req.body.canWrite === true,
     });

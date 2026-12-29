@@ -169,8 +169,12 @@ until it is paid for, and off until the instructor switches it on.
   the website for paying but never links to it.
 - **Gating the assistant itself:** `assistantOpen(modules, billing)` in
   `functions/billing.js` is true only when it is paid for, switched on and the
-  gym isn't locked. The assistant's sign-in and every request to it should
-  check it.
+  gym isn't locked. `checkOpen` in `mcp/gym.js` holds the same rule for the
+  assistant's sign-in and every request to it. Change them together.
+- **Opening it for a gym without a payment,** such as your own: in the Firebase
+  console, under `modules`, add a document with the gym's id. Give it
+  `assistantPaidUntil` (timestamp), `assistantCreditCents` = 0 (number) and
+  `assistantOn` = true (boolean).
 
 ## The landing page
 
@@ -226,8 +230,8 @@ write plans, food plans and exercises. Its address is
 - An instructor adds that address as a custom connector in Claude's settings and
   logs in on `billing-site/connect.html`, where they also choose whether it may
   make changes. The same page lists the connections and ends them.
-- Only instructors can connect, and only to their own gym. A locked gym is
-  closed here too. Nothing can be deleted this way.
+- Only instructors can connect, and only to their own gym. The gym must have paid
+  for the Claude assistant and switched it on. A locked gym is closed here too. Nothing can be deleted this way.
 - Only Claude, ChatGPT and programs on the instructor's own computer can
   connect. The list is in `mcp/oauth.js`.
 - A connection ends after 90 days without use, and within an hour of a new

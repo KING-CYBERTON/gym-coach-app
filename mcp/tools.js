@@ -189,6 +189,7 @@ export function serverFor(gym, { canWrite }, onError) {
       },
     }, async (args) => {
       try {
+        // On every request, so a month that ends or a switch turned off counts at once.
         const fee = await gym.checkOpen();
         const answer = await run(gym, args, fee);
         return { content: [{ type: 'text', text: JSON.stringify(answer) }] };

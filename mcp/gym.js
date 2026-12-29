@@ -103,15 +103,26 @@ export class Gym {
     return dayIn(this.now().getTime());
   }
 
-  /** Follows `runs` in `firestore.rules`, which don't apply to this code. */
+  /**
+   * Follows `runs` in `firestore.rules`, which don't apply to this code, and
+   * `assistantOpen` in `functions/billing.js`: the assistant is an add-on that
+   * is paid for and then switched on in the app. Returns the gym's billing.
+   */
   async checkOpen() {
-    const [login, billing] = await Promise.all([
-      this.db.doc(`users/${this.id}`).get(), this.db.doc(`billing/${this.id}`).get(),
-    ]);
+    const [login, billing, modules] = await Promise.all(
+      ['users', 'billing', 'modules'].map((name) => this.db.doc(`${name}/${this.id}`).get()),
+    );
     if (login.data()?.gymId !== this.id) throw new Problem('This gym no longer exists.');
     const locksAt = billing.data()?.locksAt;
-    if (locksAt && locksAt.toDate() < this.now()) {
+    if (locksAt && locksAt.toDate() <= this.now()) {
       throw new Problem('The gym is locked because its monthly Gym Coach fee is late. The instructor can pay on the Gym Coach website. Nothing is lost, and everything opens again after payment.');
+    }
+    const { assistantPaidUntil: paidUntil, assistantOn } = modules.data() ?? {};
+    if (!(paidUntil?.toDate() > this.now())) {
+      throw new Problem("The Claude assistant is a paid add-on, and it isn't paid for now. The instructor can pay for it on the Gym Coach website, then switch it on in the app.");
+    }
+    if (assistantOn !== true) {
+      throw new Problem('The Claude assistant is switched off. The instructor can switch it on in the Gym Coach app: open the account menu and choose Claude assistant.');
     }
     return billing.data();
   }

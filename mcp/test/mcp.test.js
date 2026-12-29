@@ -47,6 +47,9 @@ async function addGym(uid) {
   const docs = {
     [`users/${uid}`]: { gymId: uid, clientId: null },
     [`users/${uid}-client`]: { gymId: uid, clientId: 'amy' },
+    [`modules/${uid}`]: {
+      assistantOn: true, assistantCreditCents: 0, assistantPaidUntil: Timestamp.fromMillis(Date.now() + DAY),
+    },
     [gym]: { name: `Gym of ${uid}` },
     [`${gym}/exercises/squat`]: { id: 'squat', name: 'Goblet squat', move: 'squat', note: '', videoPath: '', timed: false },
     [`${gym}/exercises/plank`]: { id: 'plank', name: 'Plank', move: 'plank', note: '', videoPath: 'v', timed: true },
@@ -300,6 +303,36 @@ test('a locked gym is closed here too', async () => {
   await db.doc('billing/coach').set({ paidUntil: Timestamp.fromMillis(1), locksAt: Timestamp.fromMillis(2) });
   await assert.rejects(call('list_clients'), /locked/);
   await assert.rejects(call('save_client', { name: 'New' }), /locked/);
+});
+
+test('only a gym that paid for the assistant and switched it on can use it', async () => {
+  const modules = db.doc('modules/coach');
+  const { call } = await openGym('coach');
+  const connecting = async () => {
+    const answer = await post('/oauth/approve', { request: requestOf(pkce().challenge), canWrite: true }, await login('coach'));
+    return [answer.status, (await answer.json()).problem];
+  };
+  const closed = async (why) => {
+    await assert.rejects(call('list_clients'), why);
+    await assert.rejects(call('save_client', { name: 'New' }), why);
+    const [status, problem] = await connecting();
+    assert.equal(status, 403);
+    assert.match(problem, why);
+  };
+  await modules.update({ assistantOn: false });
+  await closed(/switched off/);
+  await modules.update({ assistantOn: true, assistantPaidUntil: Timestamp.fromMillis(Date.now() - 1000) });
+  await closed(/isn't paid for/);
+  // Part of a month doesn't open it.
+  await modules.set({ assistantOn: false, assistantPaidUntil: null, assistantCreditCents: 100 });
+  await closed(/isn't paid for/);
+  await modules.delete();
+  await closed(/isn't paid for/);
+  // The connection is kept, so paying opens it again.
+  await modules.set({ assistantOn: true, assistantPaidUntil: Timestamp.fromMillis(Date.now() + DAY) });
+  assert.equal((await call('list_clients')).clients.length, 1);
+  assert.equal((await connecting())[0], 200);
+  assert.equal((await db.collection('gyms/coach/clients').get()).size, 1);
 });
 
 test('reading shows what the app shows', async () => {
