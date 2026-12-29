@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect an assistant to Gym Coach</title>
+  <meta name="description" content="Use your gym from Claude or another assistant.">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="connect.js"></script>
+</head>
+<body>
+  <!-- No links to the billing page here, because privacy.html links to this
+       page. See delete.html. -->
+  <header>
+    <p class="brand">Gym Coach</p>
+  </header>
+
+  <main>
+    <p id="loading" role="status">Loading…</p>
+    <noscript><p>This page needs JavaScript.</p></noscript>
+
+    <section id="problem" hidden>
+      <h1>Not connected</h1>
+      <p id="problem-text"></p>
+    </section>
+
+    <section id="ask" hidden>
+      <div id="for-agent" hidden>
+        <h1>Connect <span class="agent"></span> to your gym</h1>
+        <p>Only continue if you started this yourself. You'll go back to <strong id="host"></strong>.</p>
+        <p id="own-computer" hidden>This is a program on the computer you're using now. If you don't know which one, close this page.</p>
+        <p>It will be able to see your clients' names, goals, injuries, workouts, food plans and payments, and your plans and exercises. What it reads is sent to the company that runs the assistant, so have your clients' agreement first.</p>
+      </div>
+      <div id="for-list" hidden>
+        <h1>Use your gym from Claude</h1>
+        <p>Ask Claude who is training today, or have it write a plan. Log in to get the address and see what is connected.</p>
+      </div>
+
+      <form id="login-form" class="card">
+        <p>Use the email and password you use in the Gym Coach app as an instructor.</p>
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <label id="write-row" class="check" hidden><input id="write" type="checkbox" checked> Let it add and change things too. It can't delete.</label>
+        <button id="go" type="submit">Log in</button>
+        <button type="button" id="no" class="quiet" hidden>Don't connect</button>
+        <button type="button" id="forgot" class="quiet">Forgot password?</button>
+        <p id="note" class="note" role="status"></p>
+      </form>
+    </section>
+
+    <section id="list" hidden>
+      <h1 tabindex="-1">Use your gym from Claude</h1>
+      <div class="card">
+        <h2>Connect Claude</h2>
+        <ol>
+          <li>In Claude's settings, open Connectors and add a custom connector.</li>
+          <li>Give it the name Gym Coach and this address:<br><strong id="address"></strong></li>
+          <li>Choose Connect. This page opens again, and you log in to allow it.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h2>Connected now</h2>
+        <p id="none" hidden>Nothing is connected.</p>
+        <ul id="connections" class="connections"></ul>
+        <p id="list-note" class="note" role="status"></p>
+        <p class="help">Choosing a new password also disconnects everything within an hour.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

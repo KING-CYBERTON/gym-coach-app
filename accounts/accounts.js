@@ -52,6 +52,10 @@ export class Accounts {
     await this.bucket.deleteFiles({ prefix: `gyms/${gym.id}/` });
     await this.#deleteAll(this.#invites(gym.id));
     await this.#deleteBilling(gym.id);
+    // Claude and other agents that `mcp/` let into the gym.
+    for (const name of ['agentConnections', 'agentCodes']) {
+      await this.#deleteAll(this.db.collection(name).where('gymId', '==', gym.id));
+    }
     for (const name of RECORDS) await this.db.recursiveDelete(gym.collection(name));
     await gym.delete();
   }

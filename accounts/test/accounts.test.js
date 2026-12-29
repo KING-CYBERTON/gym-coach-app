@@ -41,6 +41,8 @@ async function addGym(coach, clients) {
     [`accounts/n-${coach}`]: { gymId: coach },
     [`prompts/p-${coach}`]: { gymId: coach },
     [`payments/m-${coach}`]: { gymId: coach, cents: 100, payer: 'Jane' },
+    [`agentConnections/a-${coach}`]: { gymId: coach },
+    [`agentCodes/o-${coach}`]: { gymId: coach },
     [`${gym}/exercises/squat`]: {},
     [`${gym}/plans/first`]: {},
   };
