@@ -237,6 +237,10 @@ void main() {
     phone = FakeSteps(allows: false);
     await tester.pump();
     addWalk();
+    // Tall enough that the whole workout fits above the tabs.
+    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
@@ -252,12 +256,11 @@ void main() {
     await tester.pump();
     expect(find.text('Walking'), findsWidgets);
     expect(find.text('0 of 2,000 steps'), findsOneWidget);
-    await tester.ensureVisible(find.text('Count my steps'));
-    await tester.pump();
     await tester.tap(find.text('Count my steps'));
     await tester.pump();
     await tester.pump();
     expect(find.text('Count my steps'), findsNothing);
+    expect(find.text('0 of 2,000 steps'), findsOneWidget);
     phone.walkTo(1000);
     phone.walkTo(3100);
     await tester.pump();
