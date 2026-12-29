@@ -4,6 +4,8 @@
 // - An instructor's login takes the whole gym: exercises, videos, plans, and
 //   every client's records. The clients' logins stay, without a gym, because
 //   they belong to the clients.
+// - Every login takes the motivation recordings its person backed up online,
+//   under `users/{uid}/` in storage.
 // - `payments/{code}` stays, as a record of money received, without the name of
 //   who paid.
 //
@@ -30,6 +32,7 @@ export class Accounts {
       if (profile?.clientId) await this.#deleteClient(profile);
       await this.db.recursiveDelete(me);
     }
+    await this.bucket.deleteFiles({ prefix: `users/${uid}/` });
     await this.auth.deleteUser(uid).catch((e) => {
       if (e.code !== 'auth/user-not-found') throw e;
     });

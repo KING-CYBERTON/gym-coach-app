@@ -6,6 +6,7 @@ import '../widgets/common.dart';
 import '../widgets/plate.dart';
 import 'client_today_screen.dart';
 import 'instructor_shell.dart';
+import 'motivations_screen.dart';
 
 /// The app on made-up clients, for trying both sides without a login.
 class TrialScreen extends StatelessWidget {
@@ -49,7 +50,12 @@ class TrialScreen extends StatelessWidget {
                     ListTile(
                       title: Text(c.name),
                       trailing: StageLabel(c),
-                      onTap: () => open(ClientShell(clientId: c.id)),
+                      onTap: () => open(
+                        TrialMotivations(
+                          clientId: c.id,
+                          child: ClientShell(clientId: c.id),
+                        ),
+                      ),
                     ),
                   ],
                 ],

@@ -176,6 +176,12 @@ class Store extends ChangeNotifier {
     );
   }
 
+  /// How many workouts this client has done, counting only those with a set
+  /// marked, as [lastMonth] does. A client's own login holds all of theirs.
+  int workoutsDone(String clientId) => _workouts.values
+      .where((w) => w.clientId == clientId && w.setsDone > 0)
+      .length;
+
   Workout? todaysWorkout(String clientId) =>
       board.where((w) => w.clientId == clientId).firstOrNull;
 

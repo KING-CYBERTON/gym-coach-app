@@ -14,6 +14,11 @@ live board. Each client sees only their own workout.
 
 - **Food:** a daily calorie target, meals by day of the week, and advice for each
   client. The client sees that day's menu.
+- **My why:** a client records why they train, in words, a voice note or a
+  selfie video. It stays on their phone, and plays when they start a workout,
+  oldest first, so new ones layer on the old. The app asks for a new one at
+  milestones (the first workout, 5, 10, 25, 50, 75, then every 50). A client
+  can back one up online, one at a time, and delete that copy at any time.
 - **Meal plans:** nine ready-made food plans for weight loss, body tone and
   muscle building, with Kenyan food, in `lib/meal_library.dart`. The
   instructor starts a client's food plan from one and changes it from there.
@@ -240,6 +245,20 @@ npm run deploy
 
 This also publishes `firestore.rules`.
 
+## My why: recordings about why a client trains
+
+`lib/motivations.dart` keeps them in the app's private folder,
+`motivations/{uid}/` under the phone's app support folder, with an
+`index.json` beside them. Android's online backup leaves that folder out
+(`android/app/src/main/res/xml/`), so they stay on the phone until the client
+backs one up.
+
+A backup goes to Storage at `users/{uid}/motivations/{id}/`, only when the
+client asks for that recording. `storage.rules` opens it to that login only,
+not the instructor. Publish the storage rules again after this change.
+Deleting the account deletes the folder (`accounts/`) and the copies on the
+phone.
+
 ## Deleting an account
 
 `accounts/` deletes a login and its data, from the app's account menu or from
@@ -275,6 +294,7 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
 | `firestore.rules` | Who can open and change what |
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
+| `lib/motivations.dart` | A client's recordings about why they train, and their backups |
 | `alerts/` | The message to a client when their plan changes |
 | `accounts/` | Deleting a login and its data |
 | `billing-site/` | The website: the landing page, paying the monthly fee, the privacy policy, and deleting an account |
