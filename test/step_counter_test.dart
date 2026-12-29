@@ -252,6 +252,8 @@ void main() {
     await tester.pump();
     expect(find.text('Walking'), findsWidgets);
     expect(find.text('0 of 2,000 steps'), findsOneWidget);
+    await tester.ensureVisible(find.text('Count my steps'));
+    await tester.pump();
     await tester.tap(find.text('Count my steps'));
     await tester.pump();
     await tester.pump();
