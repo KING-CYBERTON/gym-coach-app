@@ -6,20 +6,32 @@
          still install the app. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
-    <!-- light_compressor_v2 asks for these to work in the background, which
-         this app doesn't do. Google Play wants a reason for each. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
+    <!-- light_compressor_v2 asks for this to work in the background, which
+         this app doesn't do with videos. Google Play wants a reason. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove"/>
+    <!-- Asked for when a client presses "Map my walk". The foreground service
+         goes on recording while the screen is off, so the app needs no
+         location "all the time". See lib/walk_route.dart. Location is also
+         asked for when a member checks in at their gym by "I'm at the gym",
+         used once for that check, and never kept. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Phones and tablets without GPS can still install the app. -->
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <!-- Asked for the first time a client records a voice note about why
          they train. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-    <!-- Asked for when a member checks in at their gym by "I'm at the gym".
-         Used once for that check, and never kept. -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <!-- Asked for when a client turns on reminders. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Asked for when a client first walks a walking exercise, so the
+         phone's step counter can count their steps. Phones without one can
+         still install the app. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false"/>
     <!-- Sets the reminders again after the phone restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application

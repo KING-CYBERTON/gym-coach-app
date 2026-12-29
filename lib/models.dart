@@ -156,6 +156,7 @@ class Exercise {
     this.note = '',
     this.videoPath = '',
     this.timed = false,
+    this.countsSteps = false,
     this.move,
   });
 
@@ -172,6 +173,10 @@ class Exercise {
   /// Held for seconds instead of counted in reps, like a plank.
   bool timed;
 
+  /// Walked, so the client's phone counts their steps toward
+  /// [Target.steps] while they do it.
+  bool countsSteps;
+
   /// The animation shown beside it. Null for a custom exercise, which gets
   /// the shared one.
   Move? move;
@@ -183,6 +188,7 @@ class Exercise {
     'note': note,
     'videoPath': videoPath,
     'timed': timed,
+    'countsSteps': countsSteps,
   };
 
   factory Exercise.fromJson(Map<String, dynamic> j) => Exercise(
@@ -191,6 +197,11 @@ class Exercise {
     note: j['note'],
     videoPath: j['videoPath'] ?? '',
     timed: j['timed'],
+    // Exercises saved before steps were counted.
+    countsSteps:
+        j['countsSteps'] as bool? ??
+        inLibrary(j['name'] as String)?.countsSteps ??
+        false,
     // Also covers exercises saved before the library existed.
     move: Move.named(j['move']) ?? libraryMove(j['name']),
   );
@@ -198,7 +209,13 @@ class Exercise {
 
 /// What to do for one exercise: 3 sets of 8 at 20 kg, resting 60 seconds.
 class Target {
-  const Target({this.sets = 3, this.reps = 10, this.kg = 0, this.rest = 60});
+  const Target({
+    this.sets = 3,
+    this.reps = 10,
+    this.kg = 0,
+    this.rest = 60,
+    this.steps = 0,
+  });
 
   final int sets;
 
@@ -209,18 +226,25 @@ class Target {
   final double kg;
   final int rest;
 
-  Target copyWith({int? sets, int? reps, double? kg, int? rest}) => Target(
-    sets: sets ?? this.sets,
-    reps: reps ?? this.reps,
-    kg: kg ?? this.kg,
-    rest: rest ?? this.rest,
-  );
+  /// The steps to walk, for an exercise that [Exercise.countsSteps]. Zero
+  /// means no step target.
+  final int steps;
+
+  Target copyWith({int? sets, int? reps, double? kg, int? rest, int? steps}) =>
+      Target(
+        sets: sets ?? this.sets,
+        reps: reps ?? this.reps,
+        kg: kg ?? this.kg,
+        rest: rest ?? this.rest,
+        steps: steps ?? this.steps,
+      );
 
   Map<String, dynamic> toJson() => {
     'sets': sets,
     'reps': reps,
     'kg': kg,
     'rest': rest,
+    'steps': steps,
   };
 
   factory Target.fromJson(Map<String, dynamic> j) => Target(
@@ -228,6 +252,7 @@ class Target {
     reps: j['reps'],
     kg: (j['kg'] as num).toDouble(),
     rest: j['rest'],
+    steps: j['steps'] ?? 0,
   );
 
   @override
@@ -236,10 +261,11 @@ class Target {
       other.sets == sets &&
       other.reps == reps &&
       other.kg == kg &&
-      other.rest == rest;
+      other.rest == rest &&
+      other.steps == steps;
 
   @override
-  int get hashCode => Object.hash(sets, reps, kg, rest);
+  int get hashCode => Object.hash(sets, reps, kg, rest, steps);
 }
 
 class PlanItem {
@@ -323,7 +349,9 @@ class WorkoutItem {
     required this.name,
     required this.timed,
     required this.target,
+    this.countsSteps = false,
     this.done = 0,
+    this.steps = 0,
   });
 
   final String id;
@@ -331,9 +359,19 @@ class WorkoutItem {
   final String name;
   final bool timed;
   Target target;
+
+  /// Whether the client's phone counts their steps during this exercise.
+  final bool countsSteps;
   int done;
 
+  /// Steps the phone counted while this was the exercise under way.
+  int steps;
+
   bool get complete => done >= target.sets;
+
+  /// Whether there is a step target to walk toward.
+  bool get hasStepTarget => countsSteps && target.steps > 0;
+  bool get stepsReached => hasStepTarget && steps >= target.steps;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -341,7 +379,9 @@ class WorkoutItem {
     'name': name,
     'timed': timed,
     'target': target.toJson(),
+    'countsSteps': countsSteps,
     'done': done,
+    'steps': steps,
   };
 
   factory WorkoutItem.fromJson(Map<String, dynamic> j) => WorkoutItem(
@@ -350,7 +390,9 @@ class WorkoutItem {
     name: j['name'],
     timed: j['timed'],
     target: Target.fromJson(Map<String, dynamic>.from(j['target'])),
+    countsSteps: j['countsSteps'] ?? false,
     done: j['done'],
+    steps: j['steps'] ?? 0,
   );
 }
 
@@ -386,6 +428,9 @@ class Workout {
   bool get finished => finishedAt != null;
   int get setsDone => items.fold(0, (n, i) => n + i.done);
   int get setsTotal => items.fold(0, (n, i) => n + i.target.sets);
+
+  /// Every step the phone counted in this workout.
+  int get steps => items.fold(0, (n, i) => n + i.steps);
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -519,11 +564,21 @@ String formatNumber(int n) =>
 String formatKg(double kg) =>
     '${kg == kg.roundToDouble() ? kg.toStringAsFixed(0) : kg.toStringAsFixed(1)} kg';
 
-/// "3 sets of 8 · 20 kg"
-String describeTarget(Target t, {required bool timed}) => [
+/// "3 sets of 8 · 20 kg", or "1 set of 600 sec · 2,000 steps".
+String describeTarget(
+  Target t, {
+  required bool timed,
+  bool countsSteps = false,
+}) => [
   '${t.sets} ${t.sets == 1 ? 'set' : 'sets'} of ${t.reps}${timed ? ' sec' : ''}',
   if (t.kg > 0) formatKg(t.kg),
+  if (countsSteps && t.steps > 0) '${formatNumber(t.steps)} steps',
 ].join(' · ');
+
+/// "1,240 of 2,000 steps", or "1,240 steps" with no target.
+String describeSteps(WorkoutItem item) => item.hasStepTarget
+    ? '${formatNumber(item.steps)} of ${formatNumber(item.target.steps)} steps'
+    : '${formatNumber(item.steps)} ${item.steps == 1 ? 'step' : 'steps'}';
 
 const weekdays = [
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
