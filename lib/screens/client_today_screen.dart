@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../motivations.dart';
 import '../step_counter.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -9,6 +12,7 @@ import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
 import 'food_screen.dart';
+import 'motivations_screen.dart';
 import 'reminders_screen.dart';
 import 'video_screen.dart';
 
@@ -56,27 +60,37 @@ class _ClientShellState extends State<ClientShell> {
   Widget _body(BuildContext context) {
     final today = ClientTodayScreen(clientId: widget.clientId);
     if (StoreScope.of(context).client(widget.clientId) == null) return today;
+    final motivations = MotivationsScope.maybeOf(context);
+    final why = motivations != null && motivations.available;
+    final tab = why || _tab < 2 ? _tab : 0;
     return Scaffold(
       body: IndexedStack(
-        index: _tab,
+        index: tab,
         children: [
           today,
           FoodMenuScreen(clientId: widget.clientId),
+          if (why) MotivationsScreen(motivations: motivations),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
+        selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.fitness_center),
             label: 'Workout',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.restaurant_outlined),
             selectedIcon: Icon(Icons.restaurant),
             label: 'Food',
           ),
+          if (why)
+            const NavigationDestination(
+              icon: Icon(Icons.favorite_border),
+              selectedIcon: Icon(Icons.favorite),
+              label: 'My why',
+            ),
         ],
       ),
     );
@@ -147,6 +161,7 @@ class _Preview extends StatelessWidget {
       bottom: 24,
       children: [
         const RemindersOffer(),
+        const WhyOffer(),
         Text(
           "Today's workout: ${day.name}",
           style: Theme.of(context).textTheme.headlineSmall,
@@ -178,12 +193,123 @@ class _Preview extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: () => store.checkIn(client),
+          onPressed: () => _start(context, store),
           child: const Text('Start workout'),
         ),
       ],
     );
   }
+
+  /// Puts them on the board, then plays what they recorded to start with.
+  void _start(BuildContext context, Store store) {
+    final navigator = Navigator.of(context);
+    final motivations = MotivationsScope.maybeOf(context);
+    final mix = motivations != null && motivations.available
+        ? motivations.startMix
+        : const <Motivation>[];
+    store.checkIn(client);
+    if (mix.isEmpty) return;
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => MotivationPlayerScreen(
+            motivations: motivations!,
+            items: mix,
+            doneLabel: "Let's train",
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks a member who has recorded nothing why they train, until they answer.
+class WhyOffer extends StatelessWidget {
+  const WhyOffer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final m = MotivationsScope.maybeOf(context);
+    if (m == null || !m.available || !m.isEmpty || m.askedWhy) {
+      return const SizedBox.shrink();
+    }
+    return _Offer(
+      title: 'What brought you here?',
+      body:
+          'Record why you started, in words, with your voice or on video. It '
+          'stays on this phone, and plays when you start a workout, so you '
+          'hear it from yourself.',
+      motivations: m,
+      onNotNow: m.dismissWhy,
+    );
+  }
+}
+
+/// Asks the member to record themselves at a milestone, once.
+class MilestoneOffer extends StatelessWidget {
+  const MilestoneOffer({super.key, required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = MotivationsScope.maybeOf(context);
+    final done = StoreScope.of(context).workoutsDone(clientId);
+    if (m == null || !m.available || !m.shouldAskAt(done)) {
+      return const SizedBox.shrink();
+    }
+    return _Offer(
+      title: done == 1
+          ? 'Your first workout is done'
+          : 'That makes $done workouts',
+      body:
+          "Record yourself now, while you can still feel it. When you start "
+          "your next workouts, you'll hear how far you've come.",
+      motivations: m,
+      milestone: done,
+      onNotNow: () => m.markAsked(done),
+    );
+  }
+}
+
+class _Offer extends StatelessWidget {
+  const _Offer({
+    required this.title,
+    required this.body,
+    required this.motivations,
+    required this.onNotNow,
+    this.milestone,
+  });
+
+  final String title;
+  final String body;
+  final Motivations motivations;
+  final VoidCallback onNotNow;
+  final int? milestone;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(body),
+            const SizedBox(height: 12),
+            AddMotivationButtons(
+              motivations: motivations,
+              milestone: milestone,
+            ),
+            TextButton(onPressed: onNotNow, child: const Text('Not now')),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _Training extends StatelessWidget {
@@ -472,6 +598,7 @@ class _Finished extends StatelessWidget {
     bottom: 24,
     children: [
       const SizedBox(height: 12),
+      MilestoneOffer(clientId: client.id),
       Text('Done for today', style: Theme.of(context).textTheme.headlineMedium),
       const SizedBox(height: 4),
       Text(

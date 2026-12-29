@@ -67,9 +67,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>To record exercise videos for your clients.</string>
+	<string>To record exercise videos, and videos of yourself about why you train.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>To record your voice in exercise videos.</string>
+	<string>To record your voice in videos and voice notes.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>To choose exercise videos you already have.</string>
 </dict>

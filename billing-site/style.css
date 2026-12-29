@@ -83,3 +83,11 @@ main a { color: inherit; font-weight: 600; }
 .check input { width: 1.5rem; min-height: 1.5rem; flex: none; }
 .policy h2 { margin-top: 1.75rem; }
 .policy li { margin-bottom: .375rem; }
+
+/* connect.html */
+.card ol { margin: 0; padding-left: 1.25rem; }
+.card li { margin-bottom: .5rem; }
+#address { overflow-wrap: anywhere; user-select: all; }
+.connections { list-style: none; margin: 0; padding: 0; }
+.connections li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0; padding: .5rem 0; }
+.connections li + li { border-top: 1px solid var(--line); }
