@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.type.watch"/>
+    <!-- A buzz when the rest is over. -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <application
+        android:label="Gym Coach"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- Works with the Gym Coach phone app, not on its own. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="false"/>
+        <activity
+            android:name=".WorkoutActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

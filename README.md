@@ -11,6 +11,9 @@ live board. Each client sees only their own workout.
 - **Plans:** sets, reps, weight and rest for each stage, adjustable per client.
 - **Live board:** mark sets done, undo, switch exercise, change today's numbers.
 - **Client's workout:** one exercise at a time, a rest timer, and "Set done".
+- **Watch:** on a Wear OS watch (Galaxy Watch 4 or newer, Pixel Watch), the
+  client starts the workout, marks each set and ends the rest from the wrist.
+  The phone keeps the workout; the watch shows it and sends the taps.
 
 - **Food:** a daily calorie target, meals by day of the week, and advice for each
   client. The client sees that day's menu.
@@ -192,7 +195,22 @@ Releases page. To sign the newest one from main, run `bash play/sign.sh` in
 Google Cloud Shell as the owner of the Firebase project. The upload key and its
 password live only in that project's Secret Manager, as `play-upload-key`.
 
-## How the code is arranged
+## The watch app
+
+`android/wear` is a small Wear OS app in Kotlin, built by CI as
+`gym-coach-watch.apk` next to the phone versions. It has the same app name as
+the phone app and is signed with the same key, which Wear OS needs before the
+two can talk. The phone side is `lib/watch_link.dart` and `MainActivity.kt`.
+The phone has to have Gym Coach open, or in the background, for taps to reach
+it.
+
+To try it: install `gym-coach.apk` on the phone, and put `gym-coach-watch.apk`
+on the watch with `adb install` over the watch's wireless debugging. In the
+trial, open a client on the phone, then open Gym Coach on the watch.
+
+For Google Play the watch app goes on the same listing as its own release,
+once Wear OS is added under Advanced settings, with round screenshots.
+
 
 | File | What it holds |
 | --- | --- |
@@ -208,3 +226,5 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `billing-site/` | The website: the landing page, paying the monthly fee, the privacy policy, and deleting an account |
 | `lib/sample_data.dart` | Made-up clients and plans for trying the app |
 | `lib/screens/` | The instructor and client screens |
+| `lib/watch_link.dart` | What the watch shows, and the taps it sends |
+| `android/wear/` | The Wear OS watch app |
