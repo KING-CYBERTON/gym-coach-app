@@ -116,6 +116,8 @@ class _ExerciseFormState extends State<ExerciseForm> {
   double? _shrinking;
 
   late bool _timed = widget.exercise?.timed ?? widget.from?.timed ?? false;
+  late bool _countsSteps =
+      widget.exercise?.countsSteps ?? widget.from?.countsSteps ?? false;
 
   /// Stays with the exercise when it is renamed. A custom one gets the shared
   /// animation, unless its name turns out to be in the library.
@@ -190,6 +192,18 @@ class _ExerciseFormState extends State<ExerciseForm> {
                 onChanged: (v) => setState(() => _timed = v),
               ),
             ),
+            const SizedBox(height: 8),
+            Card(
+              child: SwitchListTile(
+                title: const Text('Count steps'),
+                subtitle: const Text(
+                  "The client's phone counts their steps, like for walking. "
+                  'Set the number of steps in the plan.',
+                ),
+                value: _countsSteps,
+                onChanged: (v) => setState(() => _countsSteps = v),
+              ),
+            ),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: _shrinking != null
@@ -205,6 +219,7 @@ class _ExerciseFormState extends State<ExerciseForm> {
                         ..name = _name.text.trim()
                         ..note = _note.text.trim()
                         ..timed = _timed
+                        ..countsSteps = _countsSteps
                         ..move = _move;
                       if (_removeVideo) {
                         e.videoPath = '';

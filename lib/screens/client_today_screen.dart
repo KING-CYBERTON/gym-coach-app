@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../models.dart';
 import '../motivations.dart';
+import '../step_counter.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/account_button.dart';
@@ -19,9 +20,16 @@ import 'video_screen.dart';
 
 /// The client's side of the app: today's workout, and today's food.
 class ClientShell extends StatefulWidget {
-  const ClientShell({super.key, required this.clientId});
+  const ClientShell({
+    super.key,
+    required this.clientId,
+    this.steps = const PhoneSteps(),
+  });
 
   final String clientId;
+
+  /// Counts the client's steps during walking exercises.
+  final StepSource steps;
 
   @override
   State<ClientShell> createState() => _ClientShellState();
@@ -29,9 +37,29 @@ class ClientShell extends StatefulWidget {
 
 class _ClientShellState extends State<ClientShell> {
   int _tab = 0;
+  StepTracker? _steps;
 
   @override
-  Widget build(BuildContext context) {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = StoreScope.of(context);
+    if (_steps?.store != store) {
+      _steps?.dispose();
+      _steps = StepTracker(store, widget.clientId, source: widget.steps);
+    }
+  }
+
+  @override
+  void dispose() {
+    _steps?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      StepsScope(tracker: _steps!, child: _body(context));
+
+  Widget _body(BuildContext context) {
     final today = ClientTodayScreen(clientId: widget.clientId);
     if (StoreScope.of(context).client(widget.clientId) == null) return today;
     final motivations = MotivationsScope.maybeOf(context);
@@ -167,6 +195,9 @@ class _Preview extends StatelessWidget {
                     describeTarget(
                       store.targetFor(client, item),
                       timed: store.exercise(item.exerciseId)?.timed ?? false,
+                      countsSteps:
+                          store.exercise(item.exerciseId)?.countsSteps ??
+                          false,
                     ),
                   ),
                 ),
@@ -339,6 +370,10 @@ class _Training extends StatelessWidget {
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
+        if (item.countsSteps) ...[
+          const SizedBox(height: 12),
+          _StepsCard(item: item),
+        ],
         if (exercise != null && exercise.note.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(
@@ -430,7 +465,11 @@ class _Training extends StatelessWidget {
                     ),
                   ),
                   subtitle: Text(
-                    describeTarget(other.target, timed: other.timed),
+                    describeTarget(
+                      other.target,
+                      timed: other.timed,
+                      countsSteps: other.countsSteps,
+                    ),
                   ),
                   trailing: other.complete
                       ? const Icon(Icons.check_circle, semanticLabel: 'Done')
@@ -469,6 +508,99 @@ class _Training extends StatelessWidget {
   }
 }
 
+/// How far the client has walked toward the instructor's step target, or
+/// what the phone needs before it can count.
+class _StepsCard extends StatelessWidget {
+  const _StepsCard({required this.item});
+
+  final WorkoutItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final tracker = StepsScope.maybeOf(context);
+    final steps = item.steps + (tracker?.unsavedFor(item) ?? 0);
+    final target = item.hasStepTarget ? item.target.steps : 0;
+    final reached = target > 0 && steps >= target;
+    final count = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          target > 0
+              ? '${formatNumber(steps)} of ${formatNumber(target)} steps'
+              : '${formatNumber(steps)} ${steps == 1 ? 'step' : 'steps'}',
+          textAlign: TextAlign.center,
+          style: numerals(30),
+        ),
+        if (target > 0) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: (steps / target).clamp(0, 1).toDouble(),
+            minHeight: 10,
+            semanticsLabel: 'Steps walked',
+          ),
+        ],
+        if (reached) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Step target reached. Press Set done.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ],
+    );
+    final state = tracker?.state;
+    final Widget? note = switch (state) {
+      StepsState.counting ||
+      StepsState.checking ||
+      StepsState.notNeeded ||
+      null => null,
+      StepsState.unavailable => const Text(
+        "This phone can't count steps. Walk until your instructor's time is "
+        'up, then press Set done.',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 15, color: inkSoft),
+      ),
+      StepsState.notAllowed || StepsState.refused => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            state == StepsState.refused
+                ? "Steps aren't being counted. If nothing opens when you "
+                      "press below, open your phone's settings, find Gym "
+                      'Coach under Apps, and allow Physical activity.'
+                : "Gym Coach can count your steps with your phone's own "
+                      'step counter while you walk. They are saved with '
+                      "today's workout, so your instructor sees them too.",
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 15, color: inkSoft),
+          ),
+          const SizedBox(height: 4),
+          Center(
+            child: TextButton.icon(
+              onPressed: tracker?.ask,
+              icon: const Icon(Icons.directions_walk),
+              label: const Text('Count my steps'),
+            ),
+          ),
+        ],
+      ),
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            count,
+            if (note != null) ...[const SizedBox(height: 10), note],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Finished extends StatelessWidget {
   const _Finished({required this.workout, required this.client});
 
@@ -495,7 +627,16 @@ class _Finished extends StatelessWidget {
               if (i > 0) const Divider(),
               ListTile(
                 title: Text(item.name),
-                subtitle: Text(describeTarget(item.target, timed: item.timed)),
+                subtitle: Text(
+                  [
+                    describeTarget(
+                      item.target,
+                      timed: item.timed,
+                      countsSteps: item.countsSteps,
+                    ),
+                    if (item.countsSteps) 'Walked ${describeSteps(item)}',
+                  ].join('\n'),
+                ),
                 trailing: Text(
                   '${item.done} of ${item.target.sets}',
                   style: const TextStyle(
