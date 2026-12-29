@@ -39,5 +39,21 @@ service firebase.storage {
         && request.resource.contentType.matches('video/.*');
       allow delete: if owns();
     }
+
+    // A member's own recordings about why they train, copied online only when
+    // they ask. Only their own login can open, add or delete them: not their
+    // instructor, and not anyone else in the gym. A late monthly fee doesn't
+    // close them, because they belong to the member.
+    match /users/{uid}/motivations/{allPaths=**} {
+      function mine() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      allow read: if mine();
+      allow create: if mine()
+        && request.resource.size < 100 * 1024 * 1024
+        && request.resource.contentType.matches('(video|audio)/.*|text/plain.*');
+      allow delete: if mine();
+    }
   }
 }

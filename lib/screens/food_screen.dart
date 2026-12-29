@@ -6,6 +6,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets/account_button.dart';
 import '../widgets/common.dart';
+import 'meal_library_screen.dart';
 
 const _dayNames = [
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', //
@@ -43,6 +44,19 @@ class FoodPlanScreen extends StatelessWidget {
       body: PageBody(
         bottom: 32,
         children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.restaurant_menu),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => MealLibraryScreen(clientId: clientId),
+              ),
+            ),
+            label: Text(
+              food.isEmpty ? 'Start from a meal plan' : 'Choose another meal plan',
+            ),
+          ),
+          const SizedBox(height: 8),
           if (food.isEmpty && others.isNotEmpty) ...[
             OutlinedButton(
               onPressed: () => _copy(context, store, others),

@@ -19,6 +19,9 @@
     <!-- Phones and tablets without GPS can still install the app. -->
     <uses-feature android:name="android.hardware.location" android:required="false"/>
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+    <!-- Asked for the first time a client records a voice note about why
+         they train. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- Asked for when a client turns on reminders. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Asked for when a client first walks a walking exercise, so the
@@ -30,10 +33,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="Gym Coach"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <service
             android:name="com.gurfdev.light_compressor_v2.CompressionForegroundService"
             tools:node="remove"/>

@@ -4,6 +4,8 @@
 // - An instructor's login takes the whole gym: exercises, videos, plans, and
 //   every client's records. The clients' logins stay, without a gym, because
 //   they belong to the clients.
+// - Every login takes the motivation recordings its person backed up online,
+//   under `users/{uid}/` in storage.
 // - `payments/{code}` stays, as a record of money received, without the name of
 //   who paid.
 //
@@ -30,6 +32,7 @@ export class Accounts {
       if (profile?.clientId) await this.#deleteClient(profile);
       await this.db.recursiveDelete(me);
     }
+    await this.bucket.deleteFiles({ prefix: `users/${uid}/` });
     await this.auth.deleteUser(uid).catch((e) => {
       if (e.code !== 'auth/user-not-found') throw e;
     });
@@ -52,13 +55,19 @@ export class Accounts {
     await this.bucket.deleteFiles({ prefix: `gyms/${gym.id}/` });
     await this.#deleteAll(this.#invites(gym.id));
     await this.#deleteBilling(gym.id);
+    // Claude and other agents that `mcp/` let into the gym.
+    for (const name of ['agentConnections', 'agentCodes']) {
+      await this.#deleteAll(this.db.collection(name).where('gymId', '==', gym.id));
+    }
     for (const name of RECORDS) await this.db.recursiveDelete(gym.collection(name));
     await gym.delete();
   }
 
   /** All at once, because a payment can arrive at any moment. */
   async #deleteBilling(gymId) {
-    const batch = this.db.batch().delete(this.db.doc(`billing/${gymId}`));
+    const batch = this.db.batch()
+      .delete(this.db.doc(`billing/${gymId}`))
+      .delete(this.db.doc(`modules/${gymId}`));
     const ofGym = (name) => this.db.collection(name).where('gymId', '==', gymId).get();
     const [accounts, prompts, payments] = await Promise.all(
       ['accounts', 'prompts', 'payments'].map(ofGym),

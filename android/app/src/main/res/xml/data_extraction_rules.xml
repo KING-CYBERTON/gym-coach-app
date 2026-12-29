@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and up. The app tells clients that their routes stay on the
-     phone, so they don't go into Google's backup. -->
+<!-- Android 12 and newer. Members' recordings about why they train and
+     the routes of their walks are left out of Google's online backup, so they
+     stay on the phone. Moving them
+     straight to a new phone, which doesn't go online, still works. -->
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="file" path="motivations/"/>
         <exclude domain="file" path="routes/"/>
     </cloud-backup>
 </data-extraction-rules>

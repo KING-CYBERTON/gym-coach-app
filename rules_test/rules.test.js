@@ -189,6 +189,27 @@ test('only the instructor adds and removes videos', async () => {
   await yes(deleteObject(video('coach', path)));
 });
 
+test('a member\'s motivation copies open only for their own login', async () => {
+  const path = 'users/amy/motivations/m1/voice.m4a';
+  const voice = { contentType: 'audio/mp4' };
+  await yes(uploadBytes(video('amy', path), clip, voice));
+  await yes(uploadBytes(video('amy', 'users/amy/motivations/m2/words.txt'), clip,
+    { contentType: 'text/plain; charset=utf-8' }));
+  await yes(getBytes(video('amy', path)));
+  await yes(listAll(video('amy', 'users/amy/motivations')));
+  // Not their instructor, another member or a stranger.
+  for (const other of ['coach', 'rival', 'stranger', null]) {
+    await no(getBytes(video(other, path)));
+    await no(listAll(video(other, 'users/amy/motivations')));
+    await no(uploadBytes(video(other, 'users/amy/motivations/m3/voice.m4a'), clip, voice));
+    await no(deleteObject(video(other, path)));
+  }
+  await no(uploadBytes(video('amy', 'users/amy/motivations/m4/page.html'), clip,
+    { contentType: 'text/html' }));
+  await no(uploadBytes(video('amy', 'users/amy/other/a.m4a'), clip, voice));
+  await yes(deleteObject(video('amy', path)));
+});
+
 test('a client cannot unlock a video for themselves', async () => {
   await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { unlocked: ['e1', 'e2'] }));
   await no(updateDoc(doc(as('amy'), 'gyms/coach/clients/c-amy'), { paidUntil: 9e15 }));
@@ -287,4 +308,29 @@ test('only the instructor who asked for a PIN prompt can watch it', async () => 
   await no(getDoc(doc(as('rival'), 'prompts/x')));
   await no(getDoc(doc(as('amy'), 'prompts/x')));
   await no(updateDoc(doc(as('coach'), 'prompts/x'), { status: 'paid' }));
+});
+
+test('only the instructor sees the add-ons, and switches one on only once paid', async () => {
+  const day = 86400000;
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'modules/coach'), {
+    assistantOn: false, assistantPaidUntil: new Date(Date.now() + day), assistantCreditCents: 0,
+  }));
+  const coach = as('coach');
+  await yes(getDoc(doc(coach, 'modules/coach')));
+  await no(getDoc(doc(as('rival'), 'modules/coach')));
+  await no(getDoc(doc(as('amy'), 'modules/coach')));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: true }));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: false }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantOn: 'yes' }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantPaidUntil: new Date(9e12) }));
+  await no(updateDoc(doc(as('rival'), 'modules/coach'), { assistantOn: true }));
+  await no(setDoc(doc(as('rival'), 'modules/rival'), { assistantOn: true, assistantPaidUntil: new Date(9e12) }));
+  await no(deleteDoc(doc(coach, 'modules/coach')));
+
+  // Not paid for, or no longer: it can't be switched on, only off.
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'modules/coach'), {
+    assistantOn: true, assistantPaidUntil: new Date(Date.now() - day),
+  }));
+  await yes(updateDoc(doc(coach, 'modules/coach'), { assistantOn: false }));
+  await no(updateDoc(doc(coach, 'modules/coach'), { assistantOn: true }));
 });

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Before Android 12. See data_extraction_rules.xml. -->
+<!-- Android 11 and older. Members' recordings about why they train and the
+     routes of their walks stay on the phone: they are left out of Google's
+     online backup. Everything else is backed up as before. -->
 <full-backup-content>
+    <exclude domain="file" path="motivations/"/>
     <exclude domain="file" path="routes/"/>
 </full-backup-content>
