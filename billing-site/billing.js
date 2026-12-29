@@ -108,6 +108,8 @@ let stops = [];
 let terms;
 let region;
 let fee;
+// What the gym has paid for on top of the fee. Empty until it pays for one.
+let modules;
 
 onAuthStateChanged(auth, open);
 
@@ -115,11 +117,15 @@ async function open(user) {
   stops.forEach((stop) => stop());
   stops = [];
   fee = undefined;
+  modules = undefined;
   usageFor = undefined;
-  waitingFor = undefined;
+  waitingFor = {};
   note('pay-note', '');
+  note('assistant-note', '');
   $('pay').disabled = false;
   $('card').disabled = false;
+  $('assistant-pay').disabled = false;
+  $('assistant').hidden = true;
   if (!user) {
     show('login');
     return;
@@ -151,6 +157,13 @@ async function open(user) {
       render();
       show('billing');
     }, cannotLoad));
+    // The add-on is offered only while it has a price.
+    if (terms.assistantCents > 0) {
+      stops.push(onSnapshot(doc(db, 'modules', user.uid), (snapshot) => {
+        modules = snapshot.data() ?? {};
+        if (fee) render();
+      }, () => { $('assistant').hidden = true; }));
+    }
     // The due date can pass while the page is open.
     const timer = setInterval(() => fee && render(), 30000);
     stops.push(() => clearInterval(timer));
@@ -195,10 +208,28 @@ function render() {
     return row;
   }));
 
+  renderAssistant(now);
+
   $('usage').hidden = locked;
   $('no-usage').hidden = !locked;
   $('no-usage').textContent = 'Shown again when the app is unlocked.';
   if (!locked) loadUsage();
+}
+
+function renderAssistant(now) {
+  if (!(terms.assistantCents > 0) || !modules) return;
+  const until = modules.assistantPaidUntil?.toDate();
+  const paid = until > now;
+  const credit = modules.assistantCreditCents ?? 0;
+  $('assistant-price').textContent = kes(terms.assistantCents);
+  $('assistant-label').textContent = paid ? 'Paid until' : until ? 'Ended on' : 'Not added yet';
+  $('assistant-until').textContent = until ? day(until, { year: 'numeric' }) : '';
+  $('assistant-credit').textContent = kes(credit);
+  $('assistant-credit-row').hidden = credit === 0;
+  $('assistant-amount-label').textContent = paid ? 'To add another month' : 'To pay now';
+  // As in `shillingsDue` in functions/billing.js.
+  $('assistant-amount').textContent = kes(Math.max(1, Math.ceil((terms.assistantCents - credit) / 100)) * 100);
+  $('assistant').hidden = false;
 }
 
 // The same three numbers as in the app.
@@ -261,7 +292,7 @@ function showMethod() {
 }
 addEventListener('hashchange', () => {
   if (!terms) return;
-  if (!waitingFor) note('pay-note', '');
+  if (!waitingFor['pay-form']) note('pay-note', '');
   showMethod();
 });
 
@@ -269,24 +300,36 @@ addEventListener('hashchange', () => {
 const callProblem = (e, offline) =>
   e.code === 'functions/internal' ? offline : e.message.replace(/ \[\d+\]$/, '');
 
-let waitingFor;
+// The prompt each form is waiting for.
+let waitingFor = {};
 
-$('pay-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const phone = $('phone').value;
-  $('pay').disabled = true;
-  note('pay-note', 'Sending the request to your phone…');
-  const uid = auth.currentUser?.uid;
-  try {
-    const { data } = await httpsCallable(functions, 'startPayment')({ phone });
-    if (auth.currentUser?.uid !== uid) return;
-    waitFor(data.id);
-  } catch (e) {
-    if (auth.currentUser?.uid !== uid) return;
-    $('pay').disabled = false;
-    note('pay-note', callProblem(e, "Couldn't send the request. Check your connection and try again."), 'bad');
-  }
-});
+// The monthly fee, and the Claude assistant add-on, are paid the same way by
+// M-Pesa. `buttons` can't be used while a payment is on its way. Only the fee
+// can also be paid by card.
+const forms = [
+  { form: 'pay-form', phone: 'phone', button: 'pay', buttons: ['pay', 'card'], note: 'pay-note' },
+  { form: 'assistant-form', phone: 'assistant-phone', button: 'assistant-pay', buttons: ['assistant-pay'], note: 'assistant-note', module: 'assistant' },
+];
+for (const f of forms) {
+  $(f.form).addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const phone = $(f.phone).value;
+    $(f.button).disabled = true;
+    note(f.note, 'Sending the request to your phone…');
+    const uid = auth.currentUser?.uid;
+    try {
+      const { data } = await httpsCallable(functions, 'startPayment')(
+        f.module ? { phone, module: f.module } : { phone },
+      );
+      if (auth.currentUser?.uid !== uid) return;
+      waitFor(data.id, f);
+    } catch (e) {
+      if (auth.currentUser?.uid !== uid) return;
+      $(f.button).disabled = false;
+      note(f.note, callProblem(e, "Couldn't send the request. Check your connection and try again."), 'bad');
+    }
+  });
+}
 
 $('card-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -315,22 +358,23 @@ function checkReturn() {
   const id = new URLSearchParams(location.search).get('paid');
   if (!/^(PS|ST)[A-Z2-9]{10}$/.test(id ?? '')) return;
   history.replaceState(null, '', location.pathname);
-  waitFor(id, { byCard: true });
+  waitFor(id, forms[0], { byCard: true });
   // If this fails, Paystack or Stripe still tells us about the payment.
   httpsCallable(functions, 'checkCardPayment')({ id }).catch(() => {});
 }
 
-function waitFor(id, { byCard = false } = {}) {
-  waitingFor = id;
-  $('pay').disabled = $('card').disabled = true;
-  note('pay-note', byCard ? 'Checking your payment…' : 'Check your phone and enter your M-Pesa PIN.');
+function waitFor(id, f, { byCard = false } = {}) {
+  waitingFor[f.form] = id;
+  const lock = (locked) => f.buttons.forEach((b) => { $(b).disabled = locked; });
+  lock(true);
+  note(f.note, byCard ? 'Checking your payment…' : 'Check your phone and enter your M-Pesa PIN.');
   const end = (text, kind) => {
-    if (waitingFor !== id) return;
-    waitingFor = undefined;
+    if (waitingFor[f.form] !== id) return;
+    delete waitingFor[f.form];
     stop();
     clearTimeout(slow);
-    $('pay').disabled = $('card').disabled = false;
-    note('pay-note', text, kind);
+    lock(false);
+    note(f.note, text, kind);
   };
   const stop = onSnapshot(doc(db, 'prompts', id), (snapshot) => {
     const { status, reason } = snapshot.data() ?? {};
@@ -338,10 +382,10 @@ function waitFor(id, { byCard = false } = {}) {
     if (status === 'failed') end(PROMPT_PROBLEMS[reason] ?? "The payment didn't go through. Try again.", 'bad');
   }, () => end(`If you ${byCard ? 'paid' : 'entered your PIN'}, the payment will show under Past payments.`));
   const slow = setTimeout(() => {
-    if (waitingFor !== id) return;
+    if (waitingFor[f.form] !== id) return;
     // Keep watching, but let them try again.
-    $('pay').disabled = $('card').disabled = false;
-    note('pay-note', byCard
+    lock(false);
+    note(f.note, byCard
       ? "Your payment isn't confirmed yet. If you paid, wait for it to show here before paying again."
       : 'No answer from M-Pesa yet. If you got an M-Pesa message, wait for the payment to show here before paying again.');
   }, 90000);

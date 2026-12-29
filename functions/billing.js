@@ -9,6 +9,11 @@
 //   or by card, and how it ended. The website watches it.
 // - `payments/{code}` is every payment, once, by its M-Pesa code or, for a card,
 //   the id of its prompt. `gymId` is null until the payment is matched to a gym.
+// - `modules/{gymId}` is what a gym has paid for on top of the monthly fee.
+//   Only the Claude assistant for now: `assistantPaidUntil` and
+//   `assistantCreditCents` are written here, and `assistantOn` by the
+//   instructor, who switches it on once it is paid for. Its payments carry the
+//   gym's account number with -AI at the end, like GC-920618-AI.
 import { randomBytes, randomInt } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 
@@ -69,14 +74,57 @@ const lockAfter = (paidUntil) => new Date(paidUntil.getTime() + GRACE_DAYS * DAY
 /** What an instructor types when paying. The Paybill takes other payments too. */
 export const accountName = (number) => `GC-${number.replace(/\D/g, '')}`;
 
+/** The add-ons a gym can pay for, by what ends their account number. */
+const MODULE_ENDINGS = { AI: 'assistant' };
+
+/** The account number for paying for an add-on. Twelve characters at most. */
+export const moduleAccount = (account, module) =>
+  `${accountName(account)}-${Object.keys(MODULE_ENDINGS).find((k) => MODULE_ENDINGS[k] === module)}`;
+
 /**
  * Reads a typed account number, however it is spaced or written. `ours` is
  * false for a payment that isn't marked as Gym Coach's.
  */
 export function readAccount(typed) {
   const text = String(typed ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const [, prefix, number = ''] = /^(GC)?(\d+)$/.exec(text) ?? [];
-  return { ours: prefix !== undefined, number };
+  const [, prefix, number = '', ending] = /^(GC)?(\d+)([A-Z]+)?$/.exec(text) ?? [];
+  // Only GC- numbers can be for an add-on. Anything else after the digits
+  // isn't a number we gave out.
+  if (ending && !(prefix && MODULE_ENDINGS[ending])) return { ours: false, number: '', module: null };
+  return { ours: prefix !== undefined, number, module: ending ? MODULE_ENDINGS[ending] : null };
+}
+
+/** Adds a payment for an add-on. Part payments wait as credit, as for the fee. */
+export function applyModulePayment(module, cents, priceCents, now) {
+  const total = (module.creditCents ?? 0) + cents;
+  const months = Math.floor(total / priceCents);
+  const creditCents = total - months * priceCents;
+  if (months === 0) return { ...module, creditCents };
+  // A lapsed add-on starts again from today.
+  const paidUntil = module.paidUntil && module.paidUntil > now ? module.paidUntil : now;
+  return { creditCents, paidUntil: addMonths(paidUntil, months) };
+}
+
+/** Undoes `applyModulePayment`. */
+export function removeModulePayment(module, cents, priceCents) {
+  const left = (module.creditCents ?? 0) - cents;
+  const months = left < 0 ? Math.ceil(-left / priceCents) : 0;
+  return {
+    creditCents: left + months * priceCents,
+    paidUntil: module.paidUntil && addMonths(module.paidUntil, -months),
+  };
+}
+
+/**
+ * Whether a gym may use the Claude assistant now: paid for, switched on by the
+ * instructor, and the gym itself not locked. `modules` and `billing` are the
+ * gym's two records, or undefined.
+ */
+export function assistantOpen(modules, billing, now = new Date()) {
+  const date = (v) => (v?.toDate ? v.toDate() : v);
+  return modules?.assistantOn === true
+    && date(modules.assistantPaidUntil) > now
+    && !(date(billing?.locksAt) <= now);
 }
 
 /** A Safaricom number as 2547XXXXXXXX or 2541XXXXXXXX, or null. */
@@ -154,15 +202,23 @@ export async function findMissed(daraja, billing, shortCode, now) {
 }
 
 export class Billing {
-  constructor(db, { monthlyCents, freeDays, now = () => new Date() }) {
+  /** `assistantCents` is 0 while the Claude assistant isn't for sale. */
+  constructor(db, { monthlyCents, freeDays, assistantCents = 0, now = () => new Date() }) {
     if (!(monthlyCents > 0)) throw new Error('MONTHLY_KES must be more than 0');
-    Object.assign(this, { db, monthlyCents, freeDays, now });
+    if (!(assistantCents >= 0)) throw new Error('ASSISTANT_KES must be 0 or more');
+    Object.assign(this, { db, monthlyCents, freeDays, assistantCents, now });
+  }
+
+  /** What an add-on costs a month, or 0 when it isn't for sale. */
+  priceOf(module) {
+    return module === 'assistant' ? this.assistantCents : 0;
   }
 
   #gym(id) { return this.db.collection('billing').doc(id); }
   #account(number) { return this.db.collection('accounts').doc(number); }
   #prompt(id) { return this.db.collection('prompts').doc(id); }
   #payment(code) { return this.db.collection('payments').doc(code); }
+  #modules(id) { return this.db.collection('modules').doc(id); }
 
   /** Gives a gym its account number and free days, the first time only. */
   open(gymId) {
@@ -226,11 +282,17 @@ export class Billing {
       const ref = this.#payment(payment.code);
       const saved = await tx.get(ref);
       if (saved.exists) return { repeated: true, gymId: saved.data().gymId };
-      const { ours, number } = readAccount(payment.typedAccount);
+      const { ours, number, module: asked } = readAccount(payment.typedAccount);
       const owner = number ? (await tx.get(this.#account(number))).data()?.gymId ?? null : null;
       if (!ours && !owner) return { notOurs: true, gymId: null };
       const gymId = ours ? owner : null;
-      if (gymId) this.#credit(tx, await tx.get(this.#gym(gymId)), payment);
+      // Money sent for an add-on that isn't for sale goes to the monthly fee.
+      const module = gymId && this.priceOf(asked) > 0 ? asked : null;
+      if (module) {
+        this.#creditModule(tx, await tx.get(this.#modules(gymId)), module, payment);
+      } else if (gymId) {
+        this.#credit(tx, await tx.get(this.#gym(gymId)), payment);
+      }
       tx.create(ref, {
         ...payment,
         gymId,
@@ -238,22 +300,26 @@ export class Billing {
         // Without GC- it may be another business's customer.
         payer: ours ? payment.payer ?? '' : '',
         // The price it was counted at, in case it is taken back later.
-        monthlyCents: gymId ? this.monthlyCents : null,
+        monthlyCents: gymId && !module ? this.monthlyCents : null,
+        ...(module && { module, moduleCents: this.priceOf(module) }),
         receivedAt: FieldValue.serverTimestamp(),
       });
-      return { repeated: false, gymId };
+      return { repeated: false, gymId, module };
     });
   }
 
   /**
    * Notes that a PIN prompt is about to be sent or a card page opened, unless
-   * there were too many.
+   * there were too many. With `module`, it pays for that add-on instead of the
+   * monthly fee.
    */
-  startPrompt(gymId, method = 'mpesa') {
+  startPrompt(gymId, { method = 'mpesa', module = null } = {}) {
     const byPhone = method === 'mpesa';
     return this.db.runTransaction(async (tx) => {
       const gym = await tx.get(this.#gym(gymId));
       if (!gym.exists) return { refused: 'noBilling' };
+      if (module && !(this.priceOf(module) > 0)) return { refused: 'notForSale' };
+      const added = module ? (await tx.get(this.#modules(gymId))).data() : null;
       const now = this.now();
       const today = nairobiDay(now);
       const { account, creditCents, prompts } = gym.data();
@@ -261,13 +327,21 @@ export class Billing {
       if (sent >= PROMPTS_A_DAY) return { refused: 'tooMany' };
       if (byPhone && prompts?.at && now - prompts.at.toDate() < PROMPT_GAP) return { refused: 'tooSoon' };
       const id = byPhone ? randomBytes(12).toString('hex') : cardId(method);
-      const shillings = shillingsDue(this.monthlyCents, creditCents);
+      const shillings = module
+        ? shillingsDue(this.priceOf(module), added?.[`${module}CreditCents`] ?? 0)
+        : shillingsDue(this.monthlyCents, creditCents);
       tx.create(this.#prompt(id), {
         gymId, method, cents: shillings * 100, status: 'waiting', reason: null, createdAt: now,
+        ...(module && { module }),
       });
       const at = byPhone ? now : prompts?.at ?? null;
       tx.update(gym.ref, { prompts: { day: today, count: sent + 1, at } });
-      return { id, shillings, cents: shillings * 100, account: accountName(account) };
+      return {
+        id,
+        shillings,
+        cents: shillings * 100,
+        account: module ? moduleAccount(account, module) : accountName(account),
+      };
     });
   }
 
@@ -289,9 +363,10 @@ export class Billing {
   async promptPaid(id, payment) {
     const prompt = await this.#prompt(id).get();
     if (!prompt.exists) return null;
-    const { gymId } = prompt.data();
+    const { gymId, module } = prompt.data();
     const { account } = (await this.#gym(gymId).get()).data();
-    const result = await this.receive({ ...payment, typedAccount: accountName(account) });
+    const typedAccount = module ? moduleAccount(account, module) : accountName(account);
+    const result = await this.receive({ ...payment, typedAccount });
     await prompt.ref.update({ status: 'paid', reason: null, code: payment.code });
     return result;
   }
@@ -365,6 +440,25 @@ export class Billing {
       const ref = this.#payment(code);
       const payment = (await tx.get(ref)).data();
       if (!payment?.reversed || payment.takenBackAt) return false;
+      if (payment.module) {
+        const modules = payment.gymId && await tx.get(this.#modules(payment.gymId));
+        if (modules?.exists) {
+          const m = payment.module;
+          const after = removeModulePayment(
+            {
+              creditCents: modules.data()[`${m}CreditCents`],
+              paidUntil: modules.data()[`${m}PaidUntil`]?.toDate(),
+            },
+            payment.cents, payment.moduleCents,
+          );
+          tx.update(modules.ref, {
+            [`${m}CreditCents`]: after.creditCents,
+            [`${m}PaidUntil`]: after.paidUntil ?? null,
+          });
+        }
+        tx.update(ref, { takenBackAt: FieldValue.serverTimestamp() });
+        return true;
+      }
       const gym = payment.gymId && await tx.get(this.#gym(payment.gymId));
       // The payment stays on record after a gym deletes its account.
       if (gym?.exists) {
@@ -381,6 +475,29 @@ export class Billing {
       tx.update(ref, { takenBackAt: FieldValue.serverTimestamp() });
       return true;
     });
+  }
+
+  #creditModule(tx, modules, module, payment) {
+    const data = modules.data() ?? {};
+    const after = applyModulePayment(
+      {
+        creditCents: data[`${module}CreditCents`] ?? 0,
+        paidUntil: data[`${module}PaidUntil`]?.toDate(),
+      },
+      payment.cents, this.priceOf(module), this.now(),
+    );
+    const paidAt = payment.paidAt ?? this.now();
+    // Off until the instructor switches it on in the app.
+    tx.set(modules.ref, {
+      [`${module}PaidUntil`]: after.paidUntil ?? null,
+      [`${module}CreditCents`]: after.creditCents,
+      [`${module}LastPayment`]: {
+        code: payment.code,
+        cents: payment.cents,
+        at: paidAt instanceof Timestamp ? paidAt : Timestamp.fromDate(paidAt),
+      },
+      ...(!modules.exists && { [`${module}On`]: false }),
+    }, { merge: true });
   }
 
   #credit(tx, gym, payment) {

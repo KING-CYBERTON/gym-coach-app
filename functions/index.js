@@ -4,8 +4,9 @@
 //   Paybill or Till.
 // - `openBilling` gives a gym its account number and free days, and returns the
 //   price.
-// - `startPayment` sends the M-Pesa PIN prompt for the billing website.
-// - `startCardPayment` opens a Paystack or Stripe page for it instead.
+// - `startPayment` sends the M-Pesa PIN prompt for the billing website, for
+//   the monthly fee or for an add-on such as the Claude assistant.
+// - `startCardPayment` opens a Paystack or Stripe page for the monthly fee instead.
 // - `cardIn` is the web address Paystack and Stripe call after a payment.
 // - `checkCardPayment` looks at once when the instructor comes back from there.
 // - `findMissedCards` finds card payments that neither of those caught.
@@ -33,6 +34,11 @@ setGlobalOptions({ region: 'africa-south1', maxInstances: 5 });
 
 const monthlyKes = defineInt('MONTHLY_KES', {
   description: 'What a gym pays for one month, in whole shillings',
+});
+// 0 keeps the Claude assistant off the billing website and out of the app.
+const assistantKes = defineInt('ASSISTANT_KES', {
+  default: 0,
+  description: 'What the Claude assistant costs a gym each month, in whole shillings. 0 while it is not for sale',
 });
 const freeDays = defineInt('FREE_DAYS', {
   default: 14,
@@ -79,6 +85,7 @@ const db = getFirestore();
 const billing = () => new Billing(db, {
   monthlyCents: monthlyKes.value() * 100,
   freeDays: freeDays.value(),
+  assistantCents: assistantKes.value() * 100,
 });
 
 const digest = (s) => createHash('sha256').update(s).digest();
@@ -165,12 +172,13 @@ export const openBilling = onCall({ secrets: cardKeys }, async (request) => {
   await billing().open(await instructor(request));
   return {
     monthlyCents: monthlyKes.value() * 100,
+    assistantCents: assistantKes.value() * 100,
     methods: [...(shortCode.value() ? ['mpesa'] : []), ...Object.keys(cards())],
   };
 });
 
-async function startPrompt(gymId, method) {
-  const prompt = await billing().startPrompt(gymId, method);
+async function startPrompt(gymId, what) {
+  const prompt = await billing().startPrompt(gymId, what);
   switch (prompt.refused) {
     case 'tooSoon':
       throw new HttpsError('resource-exhausted', 'Wait a minute before asking for another prompt.');
@@ -178,6 +186,8 @@ async function startPrompt(gymId, method) {
       throw new HttpsError('resource-exhausted', 'Too many tries today. Try again tomorrow.');
     case 'noBilling':
       throw new HttpsError('failed-precondition', 'This gym has no account number yet.');
+    case 'notForSale':
+      throw new HttpsError('failed-precondition', "The Claude assistant isn't for sale yet.");
   }
   return prompt;
 }
@@ -193,7 +203,11 @@ export const startPayment = onCall(
     if (!shortCode.value()) {
       throw new HttpsError('failed-precondition', 'M-Pesa payments are not switched on yet.');
     }
-    const prompt = await startPrompt(gymId, 'mpesa');
+    const module = request.data?.module ?? null;
+    if (module !== null && module !== 'assistant') {
+      throw new HttpsError('invalid-argument', 'There is no such add-on.');
+    }
+    const prompt = await startPrompt(gymId, { module });
     const token = urlToken.value().trim();
     try {
       await daraja().askForPin({
@@ -223,7 +237,7 @@ export const startCardPayment = onCall({ secrets: cardKeys }, async (request) =>
   const { origin } = request.rawRequest.headers;
   const local = process.env.FUNCTIONS_EMULATOR === 'true' && origin;
   const site = local || (SITES.includes(origin) ? origin : SITES[0]);
-  const { id, cents, account } = await startPrompt(gymId, method);
+  const { id, cents, account } = await startPrompt(gymId, { method });
   try {
     const { url, ref } = await on[method].start({
       id, cents, account, email: request.auth.token.email, page: `${site}/billing`,

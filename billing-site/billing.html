@@ -68,6 +68,24 @@
         <p class="help">Paid, but it isn't under Past payments after 2 hours? Write to <a href="mailto:gymcoach@ayopa.co.ke">gymcoach@ayopa.co.ke</a> with <span id="proof">the code from the M-Pesa message</span>.</p>
       </section>
 
+      <!-- Shown only while the add-on is for sale. -->
+      <section class="card" id="assistant" hidden>
+        <h2>Claude assistant</h2>
+        <p>Ask Claude about your clients and plans, and have it change them for you. An add-on on top of the monthly fee, for <span id="assistant-price"></span> a month.</p>
+        <dl>
+          <div><dt id="assistant-label">Not added yet</dt><dd id="assistant-until"></dd></div>
+          <div id="assistant-credit-row"><dt>Already paid towards it</dt><dd id="assistant-credit"></dd></div>
+          <div class="total"><dt id="assistant-amount-label">To pay now</dt><dd id="assistant-amount"></dd></div>
+        </dl>
+        <form id="assistant-form">
+          <label for="assistant-phone">M-Pesa phone number</label>
+          <input id="assistant-phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="0712 345 678" required>
+          <button id="assistant-pay" type="submit">Pay for the assistant</button>
+          <p id="assistant-note" class="note" role="status"></p>
+        </form>
+        <p class="help">Once it is paid for, switch it on in the app: open the account menu and choose Claude assistant. It stays off until you do.</p>
+      </section>
+
       <section class="card">
         <h2>Past payments</h2>
         <p id="no-payments">No payments yet.</p>

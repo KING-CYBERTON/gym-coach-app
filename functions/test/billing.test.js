@@ -6,8 +6,8 @@ import { after, before, beforeEach, test } from 'node:test';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import {
-  addMonths, applyPayment, Billing, cleanPhone, findMissed, readPayment, removePayment,
-  shillingsDue,
+  addMonths, applyModulePayment, applyPayment, assistantOpen, Billing, cleanPhone, findMissed,
+  readAccount, readPayment, removeModulePayment, removePayment, shillingsDue,
 } from '../billing.js';
 import { keyWorks, Stripe } from '../cards.js';
 import { Daraja } from '../daraja.js';
@@ -482,7 +482,9 @@ const skipTheWait = () => db.doc(`billing/${coach.uid}`).update({ 'prompts.at': 
 
 test('the website asks for a PIN, and the payment counts once', async () => {
   const { result: price } = await callFor('openBilling', coach);
-  assert.deepEqual(price, { monthlyCents: 150000, methods: ['mpesa', 'paystack', 'stripe'] });
+  assert.deepEqual(price, {
+    monthlyCents: 150000, assistantCents: 50000, methods: ['mpesa', 'paystack', 'stripe'],
+  });
   const before = await gym();
   asked.length = 0;
   const { result: { id } } = await callFor('startPayment', coach, { phone: '0712 345 678' });
@@ -653,4 +655,103 @@ test('pretend cards never count as real money', () => {
   assert.equal(keyWorks('sk_test_a1', 'sandbox'), true);
   assert.equal(keyWorks('pk_live_a1', 'production'), false);
   assert.equal(keyWorks('off', 'sandbox'), false);
+});
+
+// The Claude assistant, an add-on paid for on top of the monthly fee.
+
+const added = async (who = coach) => (await db.doc(`modules/${who.uid}`).get()).data();
+
+test('a prompt for the assistant pays for it and not the monthly fee', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  asked.length = 0;
+  const { result: { id } } = await callFor('startPayment', coach, {
+    phone: '0712345678', module: 'assistant',
+  });
+  const [sent] = asked;
+  assert.equal(sent.Amount, 500);
+  assert.equal(sent.AccountReference, `${before.account}-AI`);
+  assert.ok(sent.AccountReference.length <= 12);
+  assert.equal((await prompt(id)).module, 'assistant');
+
+  const items = paidItems.map((i) => (i.Name === 'Amount' ? { ...i, Value: 500 } : i));
+  assert.equal((await promptResult(id, 0, items)).status, 200);
+  // Also reported as an ordinary Paybill payment, with the same code.
+  await send({ BillRefNumber: `${before.account}-AI`, TransAmount: '500' });
+  const module = await added();
+  assert.equal(module.assistantOn, false);
+  assert.equal(module.assistantCreditCents, 0);
+  assert.equal(Math.round((module.assistantPaidUntil.toMillis() - Date.now()) / DAY) > 26, true);
+  assert.deepEqual(await gym(), { ...before, prompts: (await gym()).prompts });
+  const payment = (await db.doc('payments/TLM0000001').get()).data();
+  assert.equal(payment.module, 'assistant');
+  assert.equal(payment.moduleCents, 50000);
+  assert.equal(payment.monthlyCents, null);
+});
+
+test('a Paybill payment with -AI counts for the assistant, and can be taken back', async () => {
+  await call('openBilling', coach);
+  const { account } = await gym();
+  await send({ BillRefNumber: `${account.toLowerCase()} ai`, TransAmount: '1000' });
+  const paid = await added();
+  assert.ok(paid.assistantPaidUntil.toMillis() > Date.now() + 55 * DAY);
+  const payment = db.doc('payments/TLM0000001');
+  await payment.update({ reversed: true });
+  for (let i = 0; i < 50 && !(await payment.get()).data().takenBackAt; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const back = await added();
+  assert.ok(back.assistantPaidUntil.toMillis() < Date.now() + DAY);
+  assert.equal(back.assistantCreditCents, 0);
+});
+
+test('while the assistant is not for sale, its money goes to the monthly fee', async () => {
+  await call('openBilling', coach);
+  const before = await gym();
+  const billing = new Billing(db, { monthlyCents: 150000, freeDays: 14 });
+  assert.equal((await billing.startPrompt(coach.uid, { module: 'assistant' })).refused, 'notForSale');
+  const result = await billing.receive({
+    code: 'TLM0000555', cents: 150000, typedAccount: `${before.account}-AI`,
+    shortCode: '600000', payer: 'JANE DOE', paidAt: new Date(),
+  });
+  assert.equal(result.module, null);
+  assert.equal((await gym()).paidUntil.toMillis(), addMonths(before.paidUntil.toDate(), 1).getTime());
+  assert.equal(await added(), undefined);
+  assert.equal(await call('startPayment', coach, { phone: '0712345678', module: 'gold' }), 'INVALID_ARGUMENT');
+});
+
+test('account numbers for add-ons are read only after GC-', () => {
+  assert.deepEqual(readAccount('GC-920618-AI'), { ours: true, number: '920618', module: 'assistant' });
+  assert.deepEqual(readAccount('gc 920618'), { ours: true, number: '920618', module: null });
+  assert.deepEqual(readAccount('920618'), { ours: false, number: '920618', module: null });
+  assert.deepEqual(readAccount('920618AI'), { ours: false, number: '', module: null });
+  assert.deepEqual(readAccount('GC-920618-XY'), { ours: false, number: '', module: null });
+});
+
+test('the assistant opens only when paid for, switched on, and the gym is open', () => {
+  const now = daysOn('2027-01-10');
+  const paid = { assistantOn: true, assistantPaidUntil: daysOn('2027-02-01') };
+  const open = { locksAt: daysOn('2027-03-01') };
+  assert.equal(assistantOpen(paid, open, now), true);
+  assert.equal(assistantOpen(paid, undefined, now), true);
+  assert.equal(assistantOpen({ ...paid, assistantOn: false }, open, now), false);
+  assert.equal(assistantOpen({ ...paid, assistantPaidUntil: daysOn('2027-01-09') }, open, now), false);
+  assert.equal(assistantOpen(paid, { locksAt: daysOn('2027-01-05') }, now), false);
+  assert.equal(assistantOpen(undefined, open, now), false);
+});
+
+test('add-on months and credit add up like the fee', () => {
+  const now = daysOn('2027-01-10');
+  assert.deepEqual(applyModulePayment({}, 30000, 50000, now), { creditCents: 30000 });
+  assert.deepEqual(applyModulePayment({ creditCents: 30000 }, 30000, 50000, now),
+    { creditCents: 10000, paidUntil: daysOn('2027-02-10') });
+  // Paid ahead, it adds to the end.
+  assert.deepEqual(
+    applyModulePayment({ creditCents: 0, paidUntil: daysOn('2027-01-20') }, 50000, 50000, now),
+    { creditCents: 0, paidUntil: daysOn('2027-02-20') },
+  );
+  assert.deepEqual(
+    removeModulePayment({ creditCents: 0, paidUntil: daysOn('2027-02-20') }, 50000, 50000),
+    { creditCents: 0, paidUntil: daysOn('2027-01-20') },
+  );
 });
