@@ -38,6 +38,8 @@ void main() {
     expect(mealGoalFor('Get back in shape'), MealGoal.bodyTone);
     expect(mealGoalFor('Build muscle'), MealGoal.muscleBuild);
     expect(mealGoalFor('Gain weight'), MealGoal.muscleBuild);
+    expect(mealGoalFor('Tone up and lose weight'), MealGoal.weightLoss);
+    expect(mealGoalFor('Lose weight'), MealGoal.weightLoss);
     expect(mealGoalFor('Run a half marathon'), isNull);
     expect(mealGoalFor(''), isNull);
   });

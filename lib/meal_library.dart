@@ -23,10 +23,16 @@ enum MealGoal {
 
 /// The goal that fits what the instructor wrote for the client, if any. "Lose
 /// 8 kg" is weight loss, "Tone up" is body tone and "Build muscle" is muscle
-/// building.
+/// building. Muscle building is checked first, so "Gain weight" is that and
+/// not weight loss, and body tone last, so "Tone up and lose weight" is
+/// weight loss.
 MealGoal? mealGoalFor(String clientGoal) {
   final typed = _split(clientGoal);
-  for (final goal in MealGoal.values) {
+  for (final goal in const [
+    MealGoal.muscleBuild,
+    MealGoal.weightLoss,
+    MealGoal.bodyTone,
+  ]) {
     final words = _split(goal.words);
     if (typed.any((t) => words.any((w) => t.startsWith(w)))) return goal;
   }
