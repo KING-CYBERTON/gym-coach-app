@@ -370,6 +370,7 @@ class _PlanItemTile extends StatelessWidget {
     final store = StoreScope.of(context);
     final exercise = store.exercise(item.exerciseId);
     final timed = exercise?.timed ?? false;
+    final steps = exercise?.countsSteps ?? false;
     final changed = client.overrides.containsKey(item.id);
     final target = store.targetFor(client, item);
     return ListTile(
@@ -377,9 +378,10 @@ class _PlanItemTile extends StatelessWidget {
       title: Text(exercise?.name ?? 'Exercise'),
       subtitle: Text(
         changed
-            ? '${describeTarget(target, timed: timed)}\n'
-                  'Changed from ${describeTarget(item.target, timed: timed)}'
-            : describeTarget(target, timed: timed),
+            ? '${describeTarget(target, timed: timed, countsSteps: steps)}\n'
+                  'Changed from '
+                  '${describeTarget(item.target, timed: timed, countsSteps: steps)}'
+            : describeTarget(target, timed: timed, countsSteps: steps),
       ),
       trailing: const Icon(Icons.edit_outlined, size: 20),
       onTap: () async {
@@ -389,6 +391,7 @@ class _PlanItemTile extends StatelessWidget {
           subtitle: 'For ${client.name} only, from their next check-in',
           target: target,
           timed: timed,
+          countsSteps: steps,
           resetTo: item.target,
         );
         if (t != null) store.setOverride(client, item, t);

@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove"/>
     <!-- Asked for when a client turns on reminders. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Asked for when a client first walks a walking exercise, so the
+         phone's step counter can count their steps. Phones without one can
+         still install the app. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false"/>
     <!-- Sets the reminders again after the phone restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application

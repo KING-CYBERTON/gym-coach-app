@@ -310,8 +310,13 @@ class PlanScreen extends StatelessWidget {
       context,
       title: e.name,
       subtitle: '${p.name}, ${day.name}',
-      target: e.timed ? const Target(reps: 30) : const Target(),
+      target: e.countsSteps
+          ? const Target(sets: 1, reps: 600, rest: 0, steps: 2000)
+          : e.timed
+          ? const Target(reps: 30)
+          : const Target(),
       timed: e.timed,
+      countsSteps: e.countsSteps,
     );
     if (t == null) return;
     final item = PlanItem(id: store.newId(), exerciseId: e.id, target: t);
@@ -410,6 +415,7 @@ class _ItemTile extends StatelessWidget {
     final store = StoreScope.of(context);
     final e = store.exercise(item.exerciseId);
     final timed = e?.timed ?? false;
+    final countsSteps = e?.countsSteps ?? false;
     final name = e?.name ?? 'Exercise';
     return Material(
       color: Colors.white,
@@ -432,7 +438,7 @@ class _ItemTile extends StatelessWidget {
           ],
         ),
         subtitle: Text(
-          '${describeTarget(item.target, timed: timed)} · '
+          '${describeTarget(item.target, timed: timed, countsSteps: countsSteps)} · '
           '${item.target.rest} sec rest',
         ),
         trailing: IconButton(
@@ -466,6 +472,7 @@ class _ItemTile extends StatelessWidget {
             subtitle: 'For everyone on ${plan.name}',
             target: item.target,
             timed: timed,
+            countsSteps: countsSteps,
           );
           if (t == null) return;
           store.updatePlan(plan.id, (now) {

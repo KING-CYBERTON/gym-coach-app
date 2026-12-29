@@ -11,6 +11,10 @@ live board. Each client sees only their own workout.
 - **Plans:** sets, reps, weight and rest for each stage, adjustable per client.
 - **Live board:** mark sets done, undo, switch exercise, change today's numbers.
 - **Client's workout:** one exercise at a time, a rest timer, and "Set done".
+- **Steps:** an exercise can count steps, like walking. The instructor sets a
+  step target in the plan, and the client's phone counts their steps toward it
+  with its own step counter while that exercise is under way. The steps are
+  saved with the workout and show on the instructor's board.
 
 - **Food:** a daily calorie target, meals by day of the week, and advice for each
   client. The client sees that day's menu.
