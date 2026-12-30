@@ -176,6 +176,12 @@ class Store extends ChangeNotifier {
     );
   }
 
+  /// How many workouts this client has done, counting only those with a set
+  /// marked, as [lastMonth] does. A client's own login holds all of theirs.
+  int workoutsDone(String clientId) => _workouts.values
+      .where((w) => w.clientId == clientId && w.setsDone > 0)
+      .length;
+
   Workout? todaysWorkout(String clientId) =>
       board.where((w) => w.clientId == clientId).firstOrNull;
 
@@ -401,6 +407,7 @@ class Store extends ChangeNotifier {
               exerciseId: i.exerciseId,
               name: exercise(i.exerciseId)?.name ?? 'Exercise',
               timed: exercise(i.exerciseId)?.timed ?? false,
+              countsSteps: exercise(i.exerciseId)?.countsSteps ?? false,
               target: targetFor(c, i),
             ),
         ],
@@ -486,6 +493,19 @@ class Store extends ChangeNotifier {
       w.finishedAt = null;
       if (w.currentItem.complete) _moveToNextOpen(w);
     }
+    _saveWorkout(w);
+  }
+
+  /// Adds steps the client's phone counted during a walking exercise. They
+  /// may arrive just after the client has moved on, so they still count then.
+  void addSteps(Workout workout, WorkoutItem walked, int steps) {
+    final w = _workouts[workout.id];
+    final item = w == null ? null : _itemIn(w, walked);
+    // A tracker may save its last steps after a new store took this one's
+    // place.
+    if (_closed) return;
+    if (w == null || item == null || steps <= 0 || !item.countsSteps) return;
+    item.steps += steps;
     _saveWorkout(w);
   }
 

@@ -162,7 +162,10 @@ class _BoardRow extends StatelessWidget {
                           '${item.target.sets}',
                         ),
                         after: _small(
-                          'Set ${item.done + 1} of ${item.target.sets}',
+                          [
+                            'Set ${item.done + 1} of ${item.target.sets}',
+                            if (item.countsSteps) describeSteps(item),
+                          ].join(' · '),
                         ),
                       ),
                   ],

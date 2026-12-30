@@ -72,6 +72,7 @@ class LibraryExercise {
     this.move, {
     this.words = '',
     this.timed = false,
+    this.countsSteps = false,
   });
 
   final String name;
@@ -85,6 +86,9 @@ class LibraryExercise {
 
   /// Held for seconds instead of counted in reps.
   final bool timed;
+
+  /// Walked, so the phone counts the steps.
+  final bool countsSteps;
 
   /// True when every word typed starts a word of the name, the group or the
   /// other words. "pushup" finds "Push-up", and "rdl" doesn't find "Forward
@@ -128,6 +132,22 @@ const library = [
     'Whole body',
     Move.skippingRope,
     words: 'jump rope',
+  ),
+  LibraryExercise(
+    'Walking',
+    'Whole body',
+    Move.run,
+    words: 'walk steps cardio',
+    timed: true,
+    countsSteps: true,
+  ),
+  LibraryExercise(
+    'Treadmill walk',
+    'Whole body',
+    Move.run,
+    words: 'walking incline steps cardio',
+    timed: true,
+    countsSteps: true,
   ),
   LibraryExercise(
     'Running',

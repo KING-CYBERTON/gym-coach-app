@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../account.dart';
+import '../motivations.dart';
+import '../report.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -35,9 +37,14 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       _busy = true;
       _problem = null;
     });
+    final forget = MotivationsScope.maybeOf(context)?.forgetOnThisPhone;
     try {
       // On success the app goes to the login by itself.
       await widget.account.delete(_password.text);
+      // The online copies went with the account.
+      await forget?.call().catchError((Object e, StackTrace s) {
+        report('Deleting motivations from the phone', e, s);
+      });
     } on AccountProblem catch (e) {
       if (mounted) setState(() => _problem = e.message);
     } finally {
@@ -98,5 +105,8 @@ List<String> whatGoes(Profile? profile) => switch (profile) {
   _ => const [
     'Your details, workouts and food plan go with it. Your instructor can no '
         'longer see them.',
+    'Your motivation recordings are deleted from this phone, along with any '
+        'copies you backed up online.',
+    'Walks you mapped on this phone are deleted too.',
   ],
 };

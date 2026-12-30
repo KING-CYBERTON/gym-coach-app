@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../meal_library.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/move_figure.dart';
 import 'exercises_screen.dart';
+import 'meal_library_screen.dart';
 
 class PlansScreen extends StatelessWidget {
   const PlansScreen({super.key});
@@ -23,6 +25,24 @@ class PlansScreen extends StatelessWidget {
       ),
       body: PageBody(
         children: [
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.restaurant_menu),
+              title: const Text('Meal plans'),
+              subtitle: Text(
+                '${mealLibrary.length} ready-made food plans for weight loss, '
+                'body tone and muscle building',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const MealLibraryScreen(),
+                ),
+              ),
+            ),
+          ),
+          const SectionTitle('Workout plans'),
           if (store.plans.isEmpty)
             EmptyNote(
               title: 'No plans yet',
@@ -310,8 +330,13 @@ class PlanScreen extends StatelessWidget {
       context,
       title: e.name,
       subtitle: '${p.name}, ${day.name}',
-      target: e.timed ? const Target(reps: 30) : const Target(),
+      target: e.countsSteps
+          ? const Target(sets: 1, reps: 600, rest: 0, steps: 2000)
+          : e.timed
+          ? const Target(reps: 30)
+          : const Target(),
       timed: e.timed,
+      countsSteps: e.countsSteps,
     );
     if (t == null) return;
     final item = PlanItem(id: store.newId(), exerciseId: e.id, target: t);
@@ -410,6 +435,7 @@ class _ItemTile extends StatelessWidget {
     final store = StoreScope.of(context);
     final e = store.exercise(item.exerciseId);
     final timed = e?.timed ?? false;
+    final countsSteps = e?.countsSteps ?? false;
     final name = e?.name ?? 'Exercise';
     return Material(
       color: Colors.white,
@@ -432,7 +458,7 @@ class _ItemTile extends StatelessWidget {
           ],
         ),
         subtitle: Text(
-          '${describeTarget(item.target, timed: timed)} · '
+          '${describeTarget(item.target, timed: timed, countsSteps: countsSteps)} · '
           '${item.target.rest} sec rest',
         ),
         trailing: IconButton(
@@ -466,6 +492,7 @@ class _ItemTile extends StatelessWidget {
             subtitle: 'For everyone on ${plan.name}',
             target: item.target,
             timed: timed,
+            countsSteps: countsSteps,
           );
           if (t == null) return;
           store.updatePlan(plan.id, (now) {

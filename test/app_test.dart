@@ -188,6 +188,75 @@ void main() {
     expect(find.text('Uji'), findsOneWidget);
   });
 
+  testWidgets('a meal plan from the library becomes the client\'s', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Open as the instructor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clients'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Joy Akinyi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No food plan yet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start from a meal plan'));
+    await tester.pumpAndSettle();
+    // Joy wants to tone up, so that is what shows first.
+    expect(find.text('Body tone'), findsWidgets);
+    expect(find.text('Muscle building'), findsOneWidget); // Only the chip.
+    await tester.tap(find.text('On a budget'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use for Joy Akinyi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Food for Joy Akinyi'), findsOneWidget);
+    expect(find.text('2,000'), findsOneWidget);
+    expect(
+      find.text('A big cup of millet uji with milk, and 2 boiled eggs'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('meal plans can be browsed from the Plans tab', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Open as the instructor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plans'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Meal plans'));
+    await tester.pumpAndSettle();
+    // No client yet, so every goal shows. Then only one goal's plans.
+    expect(find.text('Weight loss'), findsNWidgets(2)); // Chip and heading.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Body tone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('On a budget'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use for a client'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Joy Akinyi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Food for Joy Akinyi'), findsOneWidget);
+    expect(store.foodPlan('joy')!.calories, 2000);
+
+    // Giving Joy another one asks first, and Cancel keeps the old one.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Weight loss'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.chevron_right).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use for a client'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Joy Akinyi'));
+    await tester.pumpAndSettle();
+    expect(find.text("Replace Joy Akinyi's food plan?"), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(store.foodPlan('joy')!.calories, 2000);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the main screens fit with large text', (tester) async {
     await open(tester, textScale: 1.6);
     await tester.tap(find.text('Open as the instructor'));
