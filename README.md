@@ -405,6 +405,27 @@ Releases page. To sign the newest one from main, run `bash play/sign.sh` in
 Google Cloud Shell as the owner of the Firebase project. The upload key and its
 password live only in that project's Secret Manager, as `play-upload-key`.
 
+### Updates while the app is open
+
+The app asks Google Play for a newer version when it opens and when it comes
+back, at most once an hour (`lib/app_update.dart`). This only works in a copy
+installed from Play; test APKs never see an update.
+
+- An ordinary version downloads in the background while the person carries
+  on. Then a bar at the bottom offers "Restart". "Not now" waits three days.
+- A critical version uses Play's full-screen update, and the app waits until
+  it's done. A version is critical when either:
+  - its update priority is 4 or 5. That can only be set through the Play
+    Developer API (`inAppUpdatePriority` on the track release), not in Play
+    Console; or
+  - this phone's version is older than `minimumBuild` in the Firestore
+    document `appConfig/android`. Set it by hand in the Firebase console to
+    the version code everyone must have (the build number, e.g. 120). Leave
+    it out, or 0, for no minimum.
+
+Builds pass the version code in as `--dart-define=BUILD=...`, so the app knows
+its own number.
+
 ## How the code is arranged
 
 | File | What it holds |
@@ -416,6 +437,7 @@ password live only in that project's Secret Manager, as `play-upload-key`.
 | `lib/firestore_repository.dart` | The same for logged-in people, in Firestore |
 | `firestore.rules` | Who can open and change what |
 | `functions/` | The monthly fee: account numbers, M-Pesa payments, due dates |
+| `lib/app_update.dart` | Updates from Google Play while the app is open |
 | `lib/motivations.dart` | A client's recordings about why they train, and their backups |
 | `alerts/` | The message to a client when their plan changes |
 | `accounts/` | Deleting a login and its data |

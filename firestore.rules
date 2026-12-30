@@ -38,6 +38,13 @@ service cloud.firestore {
       allow get: if owns(gymId);
     }
 
+    // The lowest app version that may still be used, for forcing a critical
+    // update. Anyone can read it, even before logging in. Set by hand in the
+    // Firebase console.
+    match /appConfig/{platform} {
+      allow get: if true;
+    }
+
     // Add-ons the gym has paid for. The payment functions write what is paid;
     // the instructor can only switch one on, once it is paid for, or off.
     match /modules/{gymId} {
