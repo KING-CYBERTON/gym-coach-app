@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
+import 'app_update.dart';
 import 'firestore_repository.dart';
 import 'motivations.dart';
 import 'reminders.dart';
@@ -88,22 +89,35 @@ class _GymCoachAppState extends State<GymCoachApp> {
   late bool _trial = widget.account == null;
   late final AppLifecycleListener _resumed;
 
+  /// Null where there is no Google Play.
+  late final AppUpdater? _updater = updatesFromPlay
+      ? AppUpdater(PlayUpdates(db: widget.account?.db))
+      : null;
+
   @override
   void initState() {
     super.initState();
     _resumed = AppLifecycleListener(
-      onResume: () => widget.account?.checkLock(),
+      onResume: () {
+        widget.account?.checkLock();
+        _updater?.check();
+      },
     );
+    _updater?.check();
   }
 
   @override
   void dispose() {
     _resumed.dispose();
+    _updater?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      UpdaterScope(updater: _updater, child: _build(context));
+
+  Widget _build(BuildContext context) {
     final account = widget.account;
     if (_trial || account == null) {
       return _Trial(
@@ -169,6 +183,11 @@ Widget _app(String key, Widget home) => MaterialApp(
   title: 'Gym Coach',
   debugShowCheckedModeBanner: false,
   theme: buildTheme(),
+  // The restart prompt for a downloaded update, under every screen.
+  builder: (context, child) => UpdatePrompt(
+    updater: UpdaterScope.maybeOf(context),
+    child: child ?? const SizedBox(),
+  ),
   home: home,
 );
 

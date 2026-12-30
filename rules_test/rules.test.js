@@ -70,6 +70,16 @@ test('without a login nothing opens', async () => {
   await no(getDoc(doc(db, 'invites/BENBENBB')));
 });
 
+test('anyone reads the lowest app version, and nobody changes it', async () => {
+  await env.withSecurityRulesDisabled((c) =>
+    setDoc(doc(c.firestore(), 'appConfig/android'), { minimumBuild: 120 }));
+  const guest = env.unauthenticatedContext().firestore();
+  await yes(getDoc(doc(guest, 'appConfig/android')));
+  await no(setDoc(doc(guest, 'appConfig/android'), { minimumBuild: 1 }));
+  await no(setDoc(doc(as('coach'), 'appConfig/android'), { minimumBuild: 1 }));
+  await no(getDocs(collection(guest, 'appConfig')));
+});
+
 test('an instructor runs their own gym and no other', async () => {
   await yes(getDocs(collection(as('coach'), 'gyms/coach/clients')));
   await yes(setDoc(doc(as('coach'), 'gyms/coach/clients/new'), { id: 'new' }));

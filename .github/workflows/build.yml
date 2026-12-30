@@ -58,14 +58,14 @@ jobs:
           key: gradle-${{ hashFiles('pubspec.lock', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
       # One file per phone type, which keeps each download small.
-      - run: flutter build apk --release --target-platform android-arm64,android-arm --split-per-abi --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN --dart-define=TRIAL=$TRIAL
+      - run: flutter build apk --release --target-platform android-arm64,android-arm --split-per-abi --build-number ${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN --dart-define=TRIAL=$TRIAL
       - uses: actions/upload-artifact@v7
         with:
           name: gym-coach-android
           path: build/app/outputs/flutter-apk/app-*-release.apk
       # For Google Play. Unsigned: `play/sign.sh` signs it.
       - if: env.TRIAL == 'false'
-        run: flutter build appbundle --release --build-number ${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN
+        run: flutter build appbundle --release --build-number ${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=SENTRY_DSN=$SENTRY_DSN
         env:
           PLAY_BUNDLE: "true"
       - if: env.TRIAL == 'false'
