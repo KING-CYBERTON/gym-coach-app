@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:firebase_storage/firebase_storage.dart' show FirebaseException;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_coach/motivations.dart';
@@ -213,6 +216,24 @@ void main() {
     await motivations.markAsked(5);
     expect(motivations.shouldAskAt(5), isFalse);
     expect((await reopen()).shouldAskAt(5), isFalse);
+  });
+
+  test('a refused backup says so, not that the phone is offline', () {
+    FirebaseException storage(String code) =>
+        FirebaseException(plugin: 'firebase_storage', code: code);
+    expect(isConnectionProblem(storage('unauthorized')), isFalse);
+    expect(backupProblem(storage('unauthorized')), contains('refused it'));
+    expect(
+      backupProblem(storage('unauthorized')),
+      isNot(contains('connection')),
+    );
+    expect(isConnectionProblem(storage('retry-limit-exceeded')), isTrue);
+    expect(
+      backupProblem(const SocketException('offline')),
+      'Check your connection, then try again.',
+    );
+    expect(backupProblem(storage('unauthenticated')), contains('log in again'));
+    expect(backupProblem(Exception('?')), contains('reported'));
   });
 
   test('a phone with no private folder offers nothing', () async {

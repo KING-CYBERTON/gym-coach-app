@@ -106,6 +106,33 @@ bool isMilestone(int workouts) =>
 String milestoneLabel(int workouts) =>
     workouts == 1 ? 'your first workout' : '$workouts workouts';
 
+/// True when an online copy failed only because the phone is offline, which
+/// sorts itself out. Anything else is worth a report.
+bool isConnectionProblem(Object error) =>
+    error is SocketException ||
+    (error is FirebaseException && error.code == 'retry-limit-exceeded') ||
+    '$error'.contains('retry-limit-exceeded');
+
+/// Why an online copy couldn't be made, deleted or brought back, and what the
+/// member can do: the second sentence of the message they see.
+String backupProblem(Object error) {
+  if (isConnectionProblem(error)) {
+    return 'Check your connection, then try again.';
+  }
+  return switch (error is FirebaseException ? error.code : null) {
+    'unauthenticated' => 'Log out and log in again, then try again.',
+    'unauthorized' =>
+      "Gym Coach's online storage refused it. The problem is on our side, "
+          'not your phone, and it has been reported.',
+    'quota-exceeded' =>
+      "Gym Coach's online storage is full. The problem is on our side, and "
+          'it has been reported.',
+    _ =>
+      'Something went wrong on our side, and it has been reported. Try again '
+          'later.',
+  };
+}
+
 /// The phone's private folder for one login's recordings.
 abstract class MotivationFiles {
   /// The saved list, or null before anything was saved.
