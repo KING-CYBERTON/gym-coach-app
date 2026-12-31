@@ -188,6 +188,39 @@ void main() {
     expect(find.text('Uji'), findsOneWidget);
   });
 
+  testWidgets('a client sees their whole plan and ticks a day done later', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.ensureVisible(find.text('Kevin Mwangi'));
+    await tester.tap(find.text('Kevin Mwangi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Full plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Build the base'), findsOneWidget);
+    expect(find.text('Day A'), findsOneWidget);
+    expect(find.text('Day B'), findsOneWidget);
+    expect(find.text('Started today'), findsOneWidget);
+    expect(find.text('I did this one today'), findsNothing);
+
+    await tester.ensureVisible(find.text('Mark the rest done'));
+    await tester.tap(find.text('Mark the rest done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Done today'), findsOneWidget);
+    expect(store.todaysWorkout('kevin')!.finished, isTrue);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Workout'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Done for today'), findsOneWidget);
+  });
+
   testWidgets('a meal plan from the library becomes the client\'s', (
     tester,
   ) async {

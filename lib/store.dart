@@ -191,28 +191,43 @@ class Store extends ChangeNotifier {
   /// The plan day this client does next: the one after their last workout, so
   /// missing a session never skips a day.
   PlanDay? nextDay(Client c) {
-    final i = _nextDayIndex(c);
-    return i == null ? null : _usableDays(c)[i];
+    final i = nextDayIndex(c);
+    return i == null ? null : planDays(c)[i];
   }
 
-  List<PlanDay> _usableDays(Client c) => [
+  /// Every day of the client's plan that has exercises, in the order they do
+  /// them. A workout's [Workout.dayIndex] counts in this list.
+  List<PlanDay> planDays(Client c) => [
     ...?plan(c.planId)?.days.where((d) => d.items.isNotEmpty),
   ];
 
-  int? _nextDayIndex(Client c) {
-    final days = _usableDays(c);
+  int? nextDayIndex(Client c) {
+    final days = planDays(c);
     if (days.isEmpty) return null;
+    final last = _lastWorkout(c);
+    return last == null ? 0 : (last.dayIndex + 1) % days.length;
+  }
+
+  /// The client's latest workout on their current plan with a set marked,
+  /// or on one day of it.
+  Workout? _lastWorkout(Client c, {int? dayIndex}) {
     Workout? last;
     for (final w in _workouts.values) {
       if (w.clientId == c.id &&
           w.planId == c.planId &&
           w.setsDone > 0 &&
+          (dayIndex == null || w.dayIndex == dayIndex) &&
           (last == null || w.startedAt.isAfter(last.startedAt))) {
         last = w;
       }
     }
-    return last == null ? 0 : (last.dayIndex + 1) % days.length;
+    return last;
   }
+
+  /// When the client last did this day of their plan. A client's own login
+  /// holds all their workouts, the instructor's the last five weeks.
+  DateTime? lastDone(Client c, int dayIndex) =>
+      _lastWorkout(c, dayIndex: dayIndex)?.startedAt;
 
   /// Set when the client has moved into a stage their plan wasn't written for.
   String? planMismatch(Client c) {
@@ -384,35 +399,67 @@ class Store extends ChangeNotifier {
   /// Puts the client on the board with today's exercises. Does nothing when
   /// they are already there or have no plan.
   void checkIn(Client c) {
-    final day = nextDay(c);
-    if (day == null || todaysWorkout(c.id) != null) return;
+    final i = nextDayIndex(c);
+    if (i == null || todaysWorkout(c.id) != null) return;
+    _saveWorkout(_newWorkout(c, i));
+  }
+
+  Workout _newWorkout(Client c, int dayIndex, {bool markedDone = false}) {
+    final day = planDays(c)[dayIndex];
     final today = now();
     // One id per client per day, so the instructor and the client tapping at
     // the same moment can't make two workouts.
     final id =
         '${today.year}-${today.month.toString().padLeft(2, '0')}-'
         '${today.day.toString().padLeft(2, '0')}-${c.id}';
-    _saveWorkout(
-      Workout(
-        id: id,
-        clientId: c.id,
-        planId: c.planId!,
-        dayIndex: _nextDayIndex(c)!,
-        dayName: day.name,
-        startedAt: today,
-        items: [
-          for (final i in day.items)
-            WorkoutItem(
-              id: i.id,
-              exerciseId: i.exerciseId,
-              name: exercise(i.exerciseId)?.name ?? 'Exercise',
-              timed: exercise(i.exerciseId)?.timed ?? false,
-              countsSteps: exercise(i.exerciseId)?.countsSteps ?? false,
-              target: targetFor(c, i),
-            ),
-        ],
-      ),
+    return Workout(
+      id: id,
+      clientId: c.id,
+      planId: c.planId!,
+      dayIndex: dayIndex,
+      dayName: day.name,
+      startedAt: today,
+      markedDone: markedDone,
+      items: [
+        for (final i in day.items)
+          WorkoutItem(
+            id: i.id,
+            exerciseId: i.exerciseId,
+            name: exercise(i.exerciseId)?.name ?? 'Exercise',
+            timed: exercise(i.exerciseId)?.timed ?? false,
+            countsSteps: exercise(i.exerciseId)?.countsSteps ?? false,
+            target: targetFor(c, i),
+          ),
+      ],
     );
+  }
+
+  /// Which days of their plan the client can tick as done today: any day
+  /// before they start one, then only the one they started, until it is
+  /// finished. Firestore lets a client change a workout's sets but not its
+  /// day, and there is one workout per client per day.
+  bool canMarkDone(Client c, int dayIndex) {
+    if (dayIndex < 0 || dayIndex >= planDays(c).length) return false;
+    final w = todaysWorkout(c.id);
+    return w == null || (!w.finished && w.dayIndex == dayIndex);
+  }
+
+  /// For a client who trained but didn't press Set done in the app: records
+  /// that day of their plan as done today with every set finished. It counts
+  /// like any finished workout, for the board, milestones and which day comes
+  /// next.
+  void markDayDone(Client c, int dayIndex) {
+    if (!canMarkDone(c, dayIndex)) return;
+    final w = switch (todaysWorkout(c.id)) {
+      final started? => _workouts[started.id]!,
+      null => _newWorkout(c, dayIndex, markedDone: true),
+    };
+    for (final item in w.items) {
+      if (item.done < item.target.sets) item.done = item.target.sets;
+    }
+    w.restUntil = null;
+    w.finishedAt ??= now();
+    _saveWorkout(w);
   }
 
   void removeFromBoard(Workout w) {

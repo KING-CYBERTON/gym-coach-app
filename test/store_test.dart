@@ -134,6 +134,49 @@ void main() {
     expect(store.nextDay(faith)!.name, 'Legs and core');
   });
 
+  test('a day ticked as done later counts as a finished workout', () {
+    final faith = store.client('faith')!;
+    now = now.add(const Duration(days: 9));
+    final before = store.workoutsDone('faith');
+    expect(store.nextDay(faith)!.name, 'Push and pull');
+    // They did the other day today.
+    expect(store.canMarkDone(faith, 0), isTrue);
+    store.markDayDone(faith, 0);
+
+    final w = store.todaysWorkout('faith')!;
+    expect(w.dayName, 'Legs and core');
+    expect(w.finished, isTrue);
+    expect(w.markedDone, isTrue);
+    expect(w.setsDone, w.setsTotal);
+    expect(store.board, [w]);
+    expect(store.workoutsDone('faith'), before + 1);
+    expect(store.lastDone(faith, 0), now);
+    expect(store.canMarkDone(faith, 0), isFalse);
+    expect(store.canMarkDone(faith, 1), isFalse);
+
+    now = now.add(const Duration(days: 1));
+    expect(store.nextDay(faith)!.name, 'Push and pull');
+  });
+
+  test('ticking a workout started in the app finishes that one only', () {
+    final kevin = store.client('kevin')!;
+    final started = store.todaysWorkout('kevin')!;
+    expect(started.finished, isFalse);
+    expect(store.canMarkDone(kevin, 1), isFalse);
+    store.markDayDone(kevin, 1);
+    expect(store.todaysWorkout('kevin')!.finished, isFalse);
+
+    store.markDayDone(kevin, 0);
+    final w = store.todaysWorkout('kevin')!;
+    expect(w.id, started.id);
+    expect(w.finished, isTrue);
+    expect(w.restUntil, isNull);
+    expect(w.items.every((i) => i.complete), isTrue);
+    // Firestore won't let a client add the field to a workout they started.
+    expect(w.markedDone, isFalse);
+    expect(w.toJson().containsKey('markedDone'), isFalse);
+  });
+
   test('checking in twice, or without a plan, adds nothing', () async {
     final before = store.board.length;
     store.checkIn(store.client('faith')!);
