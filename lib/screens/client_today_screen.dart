@@ -15,13 +15,15 @@ import '../widgets/move_figure.dart';
 import '../widgets/plate.dart';
 import '../widgets/route_map.dart';
 import 'check_in_screen.dart';
+import 'client_plan_screen.dart';
 import 'food_screen.dart';
 import 'motivations_screen.dart';
 import 'reminders_screen.dart';
 import 'route_screen.dart';
 import 'video_screen.dart';
 
-/// The client's side of the app: today's workout, and today's food.
+/// The client's side of the app: today's workout, their whole plan, and
+/// today's food.
 class ClientShell extends StatefulWidget {
   const ClientShell({
     super.key,
@@ -84,12 +86,13 @@ class _ClientShellState extends State<ClientShell> {
     if (StoreScope.of(context).client(widget.clientId) == null) return today;
     final motivations = MotivationsScope.maybeOf(context);
     final why = motivations != null && motivations.available;
-    final tab = why || _tab < 2 ? _tab : 0;
+    final tab = why || _tab < 3 ? _tab : 0;
     return Scaffold(
       body: IndexedStack(
         index: tab,
         children: [
           today,
+          ClientPlanScreen(clientId: widget.clientId),
           FoodMenuScreen(clientId: widget.clientId),
           if (why) MotivationsScreen(motivations: motivations),
         ],
@@ -101,6 +104,11 @@ class _ClientShellState extends State<ClientShell> {
           const NavigationDestination(
             icon: Icon(Icons.fitness_center),
             label: 'Workout',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.calendar_view_week_outlined),
+            selectedIcon: Icon(Icons.calendar_view_week),
+            label: 'Full plan',
           ),
           const NavigationDestination(
             icon: Icon(Icons.restaurant_outlined),

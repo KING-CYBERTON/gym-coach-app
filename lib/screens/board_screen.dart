@@ -144,7 +144,9 @@ class _BoardRow extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      w.finished
+                      w.markedDone
+                          ? 'Ticked as done in the app later'
+                          : w.finished
                           ? 'Finished, ${w.setsDone} sets done'
                           : [
                               item.name,

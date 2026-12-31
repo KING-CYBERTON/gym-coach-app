@@ -46,7 +46,11 @@ class _WorkoutSheet extends StatelessWidget {
             ],
           ),
           Text(
-            '${w.dayName} · ${w.setsDone} of ${w.setsTotal} sets done',
+            [
+              w.dayName,
+              '${w.setsDone} of ${w.setsTotal} sets done',
+              if (w.markedDone) 'ticked as done later',
+            ].join(' · '),
             style: const TextStyle(color: inkSoft),
           ),
           if (client.injuries.isNotEmpty) ...[

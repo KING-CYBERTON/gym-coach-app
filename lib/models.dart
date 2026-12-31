@@ -409,6 +409,7 @@ class Workout {
     this.current = 0,
     this.restUntil,
     this.finishedAt,
+    this.markedDone = false,
   });
 
   final String id;
@@ -423,6 +424,10 @@ class Workout {
   int current;
   DateTime? restUntil;
   DateTime? finishedAt;
+
+  /// Ticked as done from the client's plan after the session, instead of set
+  /// by set. Only set when the workout is made that way.
+  final bool markedDone;
 
   WorkoutItem get currentItem => items[current];
   bool get finished => finishedAt != null;
@@ -443,6 +448,9 @@ class Workout {
     'current': current,
     'restUntil': restUntil == null ? null : _stamp(restUntil!),
     'finishedAt': finishedAt == null ? null : _stamp(finishedAt!),
+    // Left out when false: Firestore refuses a client's change that adds a
+    // field to a workout saved before this one existed.
+    if (markedDone) 'markedDone': true,
   };
 
   factory Workout.fromJson(Map<String, dynamic> j) => Workout(
@@ -463,6 +471,7 @@ class Workout {
     finishedAt: j['finishedAt'] == null
         ? null
         : DateTime.parse(j['finishedAt']).toLocal(),
+    markedDone: j['markedDone'] ?? false,
   );
 }
 
