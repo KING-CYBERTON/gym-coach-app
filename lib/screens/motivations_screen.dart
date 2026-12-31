@@ -232,20 +232,15 @@ Future<void> _backUp(
     await motivations.backUp(m);
     if (context.mounted) showNote(context, 'Backed up');
   } catch (e, s) {
-    if (!_isConnection(e)) report('Backing up a motivation', e, s);
+    if (!isConnectionProblem(e)) report('Backing up a motivation', e, s);
     if (context.mounted) {
       showNote(
         context,
-        "It couldn't be backed up. Check your connection, then try again.",
+        "It couldn't be backed up. ${backupProblem(e)}",
       );
     }
   }
 }
-
-bool _isConnection(Object e) =>
-    e is SocketException ||
-    (e is PlatformException && e.code == 'retry-limit-exceeded') ||
-    '$e'.contains('retry-limit-exceeded');
 
 Future<void> _deleteBackup(
   BuildContext context,
@@ -262,12 +257,11 @@ Future<void> _deleteBackup(
   try {
     await motivations.deleteBackup(m);
   } catch (e, s) {
-    if (!_isConnection(e)) report('Deleting a motivation backup', e, s);
+    if (!isConnectionProblem(e)) report('Deleting a motivation backup', e, s);
     if (context.mounted) {
       showNote(
         context,
-        "The online copy couldn't be deleted. Check your connection, then "
-        'try again.',
+        "The online copy couldn't be deleted. ${backupProblem(e)}",
       );
     }
   }
@@ -317,13 +311,12 @@ Future<void> _delete(
   try {
     await motivations.remove(m, backupToo: where == _Where.everywhere);
   } catch (e, s) {
-    if (!_isConnection(e)) report('Deleting a motivation', e, s);
+    if (!isConnectionProblem(e)) report('Deleting a motivation', e, s);
     if (context.mounted) {
       showNote(
         context,
         "It's off this phone, but the online copy couldn't be deleted. "
-        'Check your connection and use Get back my online copies to try '
-        'again.',
+        '${backupProblem(e)}',
       );
     }
   }
@@ -340,12 +333,11 @@ Future<void> _restore(BuildContext context, Motivations motivations) async {
       _ => 'Brought back $n',
     });
   } catch (e, s) {
-    if (!_isConnection(e)) report('Restoring motivations', e, s);
+    if (!isConnectionProblem(e)) report('Restoring motivations', e, s);
     if (context.mounted) {
       showNote(
         context,
-        "Your online copies couldn't be reached. Check your connection, then "
-        'try again.',
+        "Your online copies couldn't be reached. ${backupProblem(e)}",
       );
     }
   }
